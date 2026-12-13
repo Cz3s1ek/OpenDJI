@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "observed_at": "2026-12-12T22:58:53+01:00",
+  "model": "Goggles 2",
+  "product": "e3t_zv900",
+  "android": "9",
+  "incremental": "19109",
+  "consumer_firmware": null,
+  "root": "/system/etc",
+  "sha256": {
+    "media_storage_conf.json": "3ab66119c070fadbbfd2470b177de1b54530c31009a0a3ae93bf8673fd71d4f3",
+    "recorder_cfg.json": "ab950f658dd1c76aee763677804e18607530eb15d68235a715ea2dc54daa5495",
+    "media_file2.json": "b13e40f40d959b396b3ff2b1580c9cd99188a1f41c1d8ec08bb1612d3543b77f",
+    "media_file2_setting.json": "eeda35ff9e4b07dbf2de4dd810504d1b631360ad47a4a345e5f0d9af6d27a77d",
+    "dji_media_service.json": "66a944af16a10c57c18ca0f09c1f711de539ec1b720c78770a91986608dec147"
+  },
+  "sha256_verified_on_device": true,
+  "mount_size_kib": {
+    "/mnt/media_rw/emulated": 294656,
+    "/mnt/media_rw/sdcard0": null
+  },
+  "volumes": [
+    {
+      "index": "STORAGE_MGR_DEV_INDEX_EXTERNAL0",
+      "type": "STORAGE_MGR_DEV_TYPE_EMMC",
+      "root": "/mnt/media_rw/emulated",
+      "master": false,
+      "visible": false,
+      "check_speed": false
+    },
+    {
+      "index": "STORAGE_MGR_DEV_INDEX_INTERNAL",
+      "type": "STORAGE_MGR_DEV_TYPE_SDCARD0",
+      "root": "/mnt/media_rw/sdcard0",
+      "master": true,
+      "visible": true,
+      "check_speed": true
+    }
+  ],
+  "modules": {
+    "event_client": {
+      "loadable": true
+    },
+    "duss_dds": {
+      "loadable": false
+    },
+    "media_binder": {
+      "loadable": true
+    },
+    "media_player": {
+      "loadable": true
+    },
+    "media_file": {
+      "loadable": true
+    },
+    "media_editor": {
+      "loadable": false
+    },
+    "storage_manager": {
+      "loadable": true
+    },
+    "media_recorder": {
+      "loadable": true
+    },
+    "aux_service_mode_controller": {
+      "supportable": true
+    },
+    "sysmode": {
+      "supportable": true
+    }
+  },
+  "default_mode": "liveview",
+  "supported_modes": [
+    "liveview",
+    "wifi_sink",
+    "local_playback",
+    "simulator",
+    "dmp"
+  ],
+  "remote_playback": false,
+  "background": {
+    "IsEnable": true,
+    "Name": "container_muxer.ldremux",
+    "Duration": 30
+  },
+  "default_sink": "container_muxer.mp4",
+  "video_only": true,
+  "codec": "h264",
+  "nominal_rate": {
+    "Num": 50000,
+    "Den": 1000
+  },
+  "nominal_bit_rate": 30000000,
+  "dcf": {
+    "dir_postfix": "MEDIA",
+    "file_prefix": "DJI_",
+    "l1_dir_no_lower": 100,
+    "l1_dir_no_upper": 999,
+    "file_no_lower": 1,
+    "file_no_upper": 9999
+  },
+  "dcf_start": 100,
+  "reserved": [
+    51200,
+    204800
+  ],
+  "memory_pool_size": 40,
+  "missing": [
+    "recorder_cfg.json/MediaRecorderList",
+    "recorder_cfg.json/RecSink/RecStreamSink",
+    "media_file2.json/policy/do_file_recover",
+    "media_file2.json/policy/only_dji_products",
+    "dji_media_service.json/modules/mdc_server"
+  ],
+  "baseline": "ZV300 01.00.0900 build 29024",
+  "changed_fields_vs_baseline": {
+    "media_storage_conf.json": [
+      "/storage_dev_list/0/reserved"
+    ],
+    "recorder_cfg.json": [
+      "/MediaRecorderList",
+      "/RecSink/MemoryPoolSize",
+      "/RecSink/RecStreamSink"
+    ],
+    "media_file2.json": [
+      "/policy/do_file_recover",
+      "/policy/only_dji_products"
+    ],
+    "media_file2_setting.json": [],
+    "dji_media_service.json": [
+      "/modes/dmp/supportable",
+      "/modes/liveview/workmode_config",
+      "/modes/remote_playback/supportable",
+      "/modes/simulator/supportable",
+      "/modes/wifi_sink/supportable",
+      "/modules/mdc_server"
+    ]
+  }
+}
