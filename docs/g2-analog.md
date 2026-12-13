@@ -1,9 +1,31 @@
 # Goggles 2 analog video bench
 
-**No live picture from the internal G2 receiver has been established.**
+**Live internal-receiver picture verified on 2026-12-13.** The G2 radio die
+(`2ca3:5002` Pigeon, not Sparrow2) now produces decoded analog video end to
+end: on-die FM-S8 on Pigeon AP0 → raw USB 3.0 `bulk10` → E3T
+`pigeon_sdr_daemon` → `sdr-canvas.shm` → the G2 Micro-OLEDs through the
+`mod_sdr_view` + `mod_display_hook` path. First **NTSC colour lock
+(`color=1`)** with full 240-row fields. The earlier 2026-12-12 run below was
+negative only because the internal die path was not open yet.
+
 On 2026-12-12 the connected unit identified as `e3t_zv900`, Android 9,
 incremental 19109. The operator reported a running 5.8 GHz analog camera.
 Frequency, standard and received strength were not measured.
+
+## 2026-12-13 — live Pigeon NTSC
+
+| Stage | Result |
+|---|---|
+| Die ownership | Volatile root on the current build (`10.00.81.84`), see [`findings/sdr/pigeon-zv900-architecture.md`](../findings/sdr/pigeon-zv900-architecture.md) §2d |
+| IQ source | RTA7 hook copies 1.5 ms IQ16 halves from `0xFAD40000` into a 128-slot IQ8 ring at `0x0F000000` |
+| Discriminator | `pigeon_iq_tx.c` integer FM-S8 on Pigeon AP0 (`127` codes = π rad), streamed over `/dev/usb-ffs/bulk10` (iface 10, ep `0x8b`) at 15.36 MB/s |
+| Host demod | `pigeon_sdr_daemon.c` feeds `fm_cvbs_push_phase_i8()` directly into `fm_cvbs_demod.c` (no second atan2) |
+| Display | `sdr-canvas.shm` → `mod_sdr_view.so` + `mod_display_hook.so` inside `dji_glasses` (1920×1080 `ARGB8_I32`, GRAP0) |
+| Picture | Full `rows=240` fields, first `color=1` NTSC colour lock on the G2 OLEDs |
+
+Still open: sustained frame rate (the burst discriminator is the bottleneck; see
+the divide-free `sdr/fm_atan2_lut.c`), and the stock liveview/mdc injection
+path ([`findings/mods-and-ui/g2-display-and-liveview.md`](../findings/mods-and-ui/g2-display-and-liveview.md)).
 
 DJI's [Goggles 2 FAQ](https://www.dji.com/support/product/goggles-2) lists no
 stock analog video input. This describes the product's supported functions.
@@ -16,7 +38,7 @@ application code inspected. Do not select an N3/G3 hardware backend for G2.
 
 | Stage | Observation | Boundary |
 |---|---|---|
-| Input from the actual G2 | At 23:14:09 and 23:14:11 CET, analog.status, sdr-canvas.shm, sdr-canvas.bin and capture_*MHz.iq were absent from OpenDJI's default data directory. | Only these application outputs were checked. No conclusion about whether RF reached the antenna or another directory is in use. |
+| Input from the actual G2 (2026-12-12) | At 23:14:09 and 23:14:11 CET, analog.status, sdr-canvas.shm, sdr-canvas.bin and capture_*MHz.iq were absent from OpenDJI's default data directory. | Superseded by the 2026-12-13 live run above; at that time the Pigeon die path was not open. |
 | Decoder | A continuous synthetic 15.36 MS/s single-channel IQ16 stream produced 102 PAL fields and 123 NTSC fields on the host. | Two separate runs. These are test patterns. |
 | Short reference captures | s8_6.iq yielded a 112-line strip. Both lanes of t_a0c.iq yielded 101 lines each. s8_1.iq and s4_3.iq were rejected. | Local shramko-analog-fpv-link demod/data test fixtures at 15.36 MS/s, around 11 ms each. None is a full field or attributable to the attached G2. |
 | Display | A 1280×720 H.264 host preview of the test patterns decoded successfully. | No G2 display path was tested. |
