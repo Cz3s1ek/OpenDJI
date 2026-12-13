@@ -248,7 +248,10 @@ static int sv_shm_init(void)
 static int sv_read_canvas(void)
 {
     if (g_shm_canvas) {
-        int r = odji_canvas_shm_read(g_shm_canvas, &g_canvas, 3);
+        /* g_canvas is layout-identical (static assert below); the shm helper
+         * now takes the header typedef, so make the intent explicit. */
+        int r = odji_canvas_shm_read(g_shm_canvas,
+                                     (odji_canvas_shm_t *)&g_canvas, 3);
         if (r != 0) return -1;
         if (!sv_validate_canvas(&g_canvas.hdr, sizeof(g_canvas))) return -1;
         return 0;

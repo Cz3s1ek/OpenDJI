@@ -3,34 +3,36 @@
 Notes on other people's digital/analog video work, kept separate from OpenDJI's
 own measurements. Nothing here is a specification of our hardware.
 
-## Twotoz — "Raven" (private, not shared)
+## Twotoz — Raven (public 2026-12-13)
 
-Secondhand, from a Discord conversation between Twotoz and Corradon on
-2026-12-12. Twotoz said the project would be shared "when it's a bit better",
-so nothing has been received. Treat every line as an unverified report.
+On 2026-12-12 a Discord conversation between Twotoz and Corradon reported the project
+as unshared ("when it's a bit better"). It is now public:
+[`raven-analog/raven`](../../references/repos/raven-analog/raven), AGPL-3.0-or-later,
+site [ravenanalog.org](https://ravenanalog.org/), a fork lineage of
+`wiekstras/DJIGoggles3Analog` with tinkerglass' analog mod. What he described, next to
+what the tree actually contains:
 
-What he described of the architecture:
+| Reported 2026-12-12 | In the public tree |
+|---|---|
+| Demodulation on the AP (M7) | Confirmed: `quad_iq16_phase` (`s2/demods/fm_quad/quad_phase.S`), ~21.9k cycles per 1024 samples measured on hardware. |
+| Decoding on the e3t with NEON | Confirmed: `device/rk_cvbs_demod.c`, fixed-point NEON; our `fm_cvbs_demod.h` is vendored under `third_party/opendji/`. |
+| "AP is powerful enough to do demod, fusion is too much" | Resolved the other way: fusion runs on the **CP** (`s2/rk_cp_fusion.c`), 28–36k cycles per 1024 samples, overlapped with the AP phase step of the previous chunk. |
+| Open question then: per-sample combining or selection? | Neither switching nor post-demod blending: `quad8_weights` takes per-block envelope probes, `quad8_iq` combines the four lanes coherently with phase tracked across blocks (`state->previous`). |
+| Open question then: CP↔AP transport? | A mailbox job (`0x611ff000`) plus two 4 KiB output slots at `0x611f0000`, not a sample stream. |
 
-- **Demodulation runs on the AP** (the Cortex-M7 that our `s2_ap_hook.c`
-  also runs on).
-- **Decoding runs on the e3t** (the A55 application processor) using NEON.
-- **"Fusion" does not fit on the AP** — he is looking at whether it can run on
-  the CP instead. In our map the CP is a separate core in the Sparrow2 set
-  (`cp.img`), not the AP.
-- His judgement: "AP is powerful enough to do demod, fusion is too much."
-
-Why this matters to us: it matches what we measured independently. Our ap8
-route already does exactly this split (M7 discriminator, A55 baseband and
-decode), and the M7 caps at roughly 5 MSPS of phase output even with the
-arithmetic stubbed out (`findings/sdr/analog-intake-chroma-snr.md` §15.1).
-So his split is not a shortcut, it is the only split the silicon supports, and
-"fusion" (multi-antenna combining before demodulation) is the part that does
-not fit there.
-
-Open question worth asking him: whether his CP fusion is per-sample
-phase-aligned combining or a selection scheme, and what transport he uses
-between CP and AP. Our `combine` antenna modes are host-side and phase-aligned;
-we have never run combining on a second core.
+Why this matters to us: it confirms the split we measured independently (M7 phase, A55
+decode) and shows the one thing our host-side `combine` modes never did — combining
+**before** demodulation on a second core. Our ap8 route caps at roughly 5 MSPS of phase
+output even with the arithmetic stubbed out
+(`findings/sdr/analog-intake-chroma-snr.md` §15.1), which is why the fusion cannot sit on
+the AP in either project. Its ring layout
+(`0x732f0000..0x733a3fff`, six 1 ms subframes at 10 MHz, three at 20 MHz) is **not** the
+window our N3 capture map uses: on N3 0900 stock L1C keeps live I/Q blocks in HARQRAM0 and
+bounds its own pool at `0x73340000`, so the only quiet 512 KiB is
+`0x73340000..0x733bffff`. It ships one profile only (`g3_1600.json`), so there is no N3
+(`zv300`) path to borrow — see the [N3 port notes](https://github.com/raven-analog/raven/pull/4)
+for what a port needs. The AGPL tinkerglass lineage keeps the code out
+of this MIT tree; the measured budget numbers are usable as engineering input.
 
 ## MacieGx — Tinkerglass analog mod (public)
 
