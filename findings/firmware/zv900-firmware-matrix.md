@@ -164,3 +164,39 @@ BootROM `2ca3:0040` / LK `18d1:d00d` present).
 This also means the Pigeon images we decrypted (`normal.img`, `cp.img`,
 `info.img`) came from the unit's `/vendor/modem_firmware/pigeon/`, not from the
 package — they are `TBIE`, a different container family than the AP module.
+
+---
+
+## Catalog-wide payload scan — no version is extractable (2026-12-13)
+
+To rule out the possibility that some release ships an unsealed payload (older
+build, engineering drop, partial package), every package in the catalog was
+scanned end to end for a plaintext ELF header and for an ext4 superblock magic:
+
+| Package | Size | `\x7fELF` hits | ext4 magic hits |
+|---|---:|---:|---:|
+| `01.01.0000` | 185.6 MB | 0 | 2,869 |
+| `01.02.0000` | 194.4 MB | 0 | 2,964 |
+| `01.03.0000` | 206.9 MB | 0 | 3,230 |
+| `01.04.0000` | 207.1 MB | 0 | 3,194 |
+| `01.05.0000` | 222.0 MB | 0 | 3,405 |
+| `01.06.0000` | 216.6 MB | 0 | 3,289 |
+| `01.07.0000` | 228.1 MB | 0 | 3,564 |
+| `01.08.0000` | 230.6 MB | 0 | 3,556 |
+| `01.09.0000` | 232.5 MB | 0 | 3,502 |
+| `01.10.0000` | 231.8 MB | 0 | 3,537 |
+| `01.13.0000` | 232.7 MB | 0 | 3,528 |
+
+**Not one ELF header in 2.3 GB of packages.** The ext4 counts are byte-pair
+coincidences in ciphertext, not superblocks — a real ext4 volume would carry a
+contiguous inode table and a matching group descriptor, which none of these
+offsets have.
+
+So the `UFIE` seal is applied to the whole catalog, not just the two releases
+tested earlier in detail. Per-version binaries exist nowhere in the packages;
+the only source for ZV900 code is a live unit (or a future key).
+
+Consequence for coverage claims: the ZV900 decompile pass describes **one
+release tree — the build running on the bench unit** — and a per-release index
+for the other ten versions is not achievable from public packages.
+
