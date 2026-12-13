@@ -23,7 +23,10 @@ RUN curl -sSL -o /tmp/ndk.zip \
 ENV PATH=/opt/android-ndk-${NDK_VER}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}
 
 WORKDIR /src
-COPY . .
+# Context is the repo root (mods/Makefile `docker` target). sdr-view includes
+# ../../../sdr/canvas_shm.h, i.e. /sdr from /src/mods/sdr-view.
+COPY mods/ /src/
+COPY sdr/ /sdr/
 
 # aarch64-linux-android28-clang, API 28 = Android 9 (the goggles' firmware
 # level, fw 0900).

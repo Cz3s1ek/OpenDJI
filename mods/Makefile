@@ -133,7 +133,9 @@ test-health:
 
 # Docker cross-build: image contains the NDK r27c aarch64 toolchain.
 docker:
-	docker build -t opendji-mods-builder -f Dockerfile .
+	# Build context is the repo root: sdr-view includes ../../../sdr/canvas_shm.h,
+	# which is outside a mods/-only context.
+	docker build -t opendji-mods-builder -f Dockerfile ..
 	@mkdir -p $(BUILD)
 	docker run --rm -v "$(CURDIR)/$(BUILD)":/out opendji-mods-builder \
 	    sh -c "cp /src/build/*.so /out/"
