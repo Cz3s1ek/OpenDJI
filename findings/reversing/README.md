@@ -1,6 +1,6 @@
 # Function index (cross-version decompile matrix)
 
-Searchable index of the AArch64 user-space binaries in the ZV300 (Goggles N3) and ZV902 (Goggles 3) system images. Every function below was decompiled with Ghidra headless from the decrypted images, normalised (comments and whitespace stripped, Ghidra-local identifiers replaced positionally) and hashed, so the same routine can be followed across firmware releases.
+Searchable index of the AArch64 user-space binaries in the ZV300 (Goggles N3), ZV900 (Goggles 2) and ZV902 (Goggles 3) system images. Every function below was decompiled with Ghidra headless from the decrypted images, normalised (comments and whitespace stripped, Ghidra-local identifiers replaced positionally) and hashed, so the same routine can be followed across firmware releases.
 
 ## What is in here
 
@@ -22,8 +22,11 @@ Searchable index of the AArch64 user-space binaries in the ZV300 (Goggles N3) an
 | `fw-1000` | Goggles N3 (ZV300) 01.00.1000 | 588 | 384,881 | 370,880 | [`fw-1000.csv.gz`](index/fw-1000.csv.gz) |
 | `fw-1400zv902` | Goggles 3 (ZV902) 01.00.1400 | 845 | 529,974 | 509,400 | [`fw-1400zv902.csv.gz`](index/fw-1400zv902.csv.gz) |
 | `zv300-0900` | Goggles N3 (ZV300) 01.00.0900 | 587 | 381,547 | 367,738 | [`zv300-0900.csv.gz`](index/zv300-0900.csv.gz) |
+| `zv900-0105` | Goggles 2 (ZV900) V01.05 / build 10.00.70.96 | 148 | 117,761 | 87,899 | [`zv900-0105.csv.gz`](index/zv900-0105.csv.gz) |
 
-Totalt **3,571,102 funktioner** i **5542** binärer, **80,381** av dem har identisk kropp i samtliga versioner.
+Totalt **3,688,863 funktioner** i **5690** binärer, **80,381** av dem har identisk kropp i samtliga N3/G3-versioner.
+
+ZV900 är en enda release-tree (binärerna kommer från enheten, eftersom alla publika paket är `UFIE`-förseglade), så det finns ingen version att jämföra mot — hashen är ändå samma normalisering och kan matchas mot N3/G3-indexen där samma upstream-bibliotek förekommer (`libc`, `libduml_*`, `libcrypto`).
 
 ## Binaries covered
 
@@ -991,5 +994,6 @@ zcat findings/reversing/index/*.csv.gz | awk -F, 'NR>1{print $5","$6}' | sort -u
 ## Notes
 
 - The matrix covers the 16 Tier-A binaries per version (root/upgrade/ADB/DUML/security surface). The full image contains 600+ ELFs; see the firmware matrix for what is extracted.
+- The ZV900 row is the full extracted tree from the bench unit, all 148 programs decompiled end to end (117,761 functions, no per-program cap). It is not a Tier-A subset.
 - Function bodies were decompiled, not executed; a matching hash means identical normalised decompiler output, which is strong but not cryptographic evidence of identical machine code.
 - Addresses shift between releases. Use the hash to follow a routine, then read the per-version address from the CSV.

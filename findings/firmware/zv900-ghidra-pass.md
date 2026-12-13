@@ -117,3 +117,39 @@ matching Ghidra processor; they remain a static-data analysis target.
 - The pass is offline; live behavior is in
   [`pigeon-zv900-architecture.md`](../sdr/pigeon-zv900-architecture.md) and the
   Antigravity live-root thread.
+
+---
+
+## 5. Full function index (2026-12-13)
+
+The narrative pass above exported only the first 60 functions per program
+(`ExportSummary.py` caps at `count >= 60`), which is fine for reading hot
+paths but useless as an index. A second, complete pass was run over the same
+148 programs with `ExportIndex.java`:
+
+- every function is decompiled (not just the first N), body normalised
+  (comments and whitespace stripped) and hashed with SHA-256
+- output: one row per function, `binary,addr,addr_hex,size,hash,name`
+- project: `/home/lenny/builds/ghidra-zv900/zv900index`, niced, ~2 h wall clock
+
+| Metric | Value |
+|---|---:|
+| Programs | 148 |
+| Functions | 117,761 |
+| Named symbols (non-`FUN_*`/`thunk_*`) | 87,899 |
+| Functions that failed to decompile | 16 (0.01 %) |
+| Index size (gzip) | 5.9 MiB |
+
+Largest trees: `libLLVM.so` 23,882 functions, `libduml_fastrtps.so` 7,450,
+`simpleperf32` 6,696, `libicuuc.so` 4,001, `busybox` 3,894.
+
+Published as
+[`findings/reversing/index/zv900-0105.csv.gz`](../reversing/index/zv900-0105.csv.gz)
+with the coverage table in [`findings/reversing/README.md`](../reversing/README.md).
+
+**Scope warning:** this index covers **one release tree**, the build on the
+bench unit (V01.05 / 10.00.70.96). It is not a per-release matrix: the public
+packages are `UFIE`-sealed and contain no plaintext ELF at all (see
+[`zv900-firmware-matrix.md`](zv900-firmware-matrix.md#catalog-wide-payload-scan--no-version-is-extractable-2026-12-13)),
+so versions other than the one on the unit cannot be indexed without the key.
+
