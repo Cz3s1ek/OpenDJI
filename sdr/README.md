@@ -1,5 +1,7 @@
 # sdr/ — Internal Sparrow2 5.8 GHz SDR Stack (N3 / G3)
 
+For **Goggles 2 (ZV900)**, see the [separate bench report and receiver-independent preview](../docs/g2-analog.md). A live G2 source has not been verified.
+
 100% internal, **receive-only** software-defined radio stack running directly on the DJI Goggles N3 (`e3t_zv300`, fw `01.00.0900`) and Goggles 3 (`e3t_zv902`, fw `01.00.1400`) Sparrow2 radio die (`2ca3:1020`, Cortex-M7 AP + L1C + `RXDFE`) and E3T Linux ARM64 host CPU. Zero external RF hardware required. Supports Linux and Windows (`libusb-win32` + WSL2) hosts.
 
 See [`../findings/sdr/sparrow2-architecture.md`](../findings/sdr/sparrow2-architecture.md), [`../findings/sdr/rxdfe-and-iq-streaming.md`](../findings/sdr/rxdfe-and-iq-streaming.md), and [`../findings/sdr/analog-fm-cvbs-and-ui.md`](../findings/sdr/analog-fm-cvbs-and-ui.md) for the underlying reverse-engineering details.
@@ -195,10 +197,12 @@ The AP8 and HOST8 routes use a short pair probe first so DIV works there too;
 their single-lane streams use DIV when COMBINE is requested. `ant-survey`
 probes every single chain and every pair and writes `ant-survey.csv`.
 
-The goggle antennas are integrated LHCP. Software diversity cannot recover a
-cross-polarized link: use a linear or LHCP antenna on the analog VTX for bench
-work (RHCP cloverleaf vs LHCP goggles costs 20–30 dB), then let `AUTO`/`DIV`
-handle multipath and fading.
+The integrated goggle antennas are **linear**. Software diversity cannot
+recover a cross-polarized link: use a linear antenna on the analog VTX and
+align it for bench work. A circular VTX (RHCP or LHCP) works but gives up about
+3 dB, since either sense meets a linear antenna at half power; a linear VTX
+turned 90° is a 20–30 dB null. Then let `AUTO`/`DIV` handle multipath and
+fading.
 
 Host verification is part of `./build.sh`:
 

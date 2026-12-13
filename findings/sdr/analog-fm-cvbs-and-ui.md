@@ -72,12 +72,25 @@ and the viewer does not alternate between meters and video.
 
 ---
 
-## 3. Polarization Hypothesis (LHCP vs RHCP — Untested Note for Live VTX Bench)
+## 3. Polarization: the goggle antennas are linear
 
-When testing against a physical 5.8 GHz analog VTX, keep antenna polarization in mind:
-- DJI O3/O4 goggles antennas are **LHCP** (integrated on N3 and G3, not externally swappable without opening the shell).
-- Most analog FPV cloverleaf/pagoda antennas are **RHCP**, causing **-20 to -30 dB** cross-polarization attenuation.
-- **Cheapest bench check:** Fit a **linear whip** (~3 dB loss regardless of circular sense) or an **LHCP** antenna onto the analog VTX before diagnosing RF sensitivity issues.
+The receive antennas integrated in the N3 and G3 (not externally swappable
+without opening the shell) are **linearly polarized**. The earlier note in this
+file assumed LHCP; that information came from previous DJI goggle generations
+and does not apply to these devices.
+
+What this means on the bench:
+
+- **Linear VTX aligned with the goggle antenna** — no polarization loss.
+- **Circular VTX (RHCP or LHCP)** — about **3 dB** loss (half the power) either
+  way round. Both senses are attenuated equally, so matching "LHCP" buys
+  nothing here.
+- **Linear VTX rotated 90°** — a deep null: 20–30 dB or worse.
+- A fixed linear-to-linear link is also exposed to polarization rotation from
+  multipath; a circular link trades those 3 dB for rotation immunity.
+
+**Bench advice:** fit a **linear whip or dipole** on the analog VTX and align
+it with the goggles. A cloverleaf/pagoda still works, but pays the 3 dB.
 
 See [`antenna-paths-and-combos.md`](antenna-paths-and-combos.md) for the full
 single-chain and pair map, the MIMO/DIV/COMBINE roles and the live matrices.

@@ -347,8 +347,11 @@ The live 4-chain heatmap is saved as [`ant-heatmap-g3.txt`](ant-heatmap-g3.txt).
   buffer for statistics.
 - **COMBINE is equal-gain 0/180 degree alignment**, not calibrated per-sample
   MRC.  It assumes the chains share the LO and differ only by sign.
-- **Polarization.**  Goggle antennas are integrated LHCP.  Software diversity
-  cannot recover a cross-polarized analog VTX; fix the VTX antenna first.
+- **Polarization.**  The integrated goggle antennas are **linear**, not
+  circular.  A linear VTX aligned with them loses nothing; a circular VTX
+  (either handedness) gives up about 3 dB, and a linear VTX turned 90° is a
+  deep null.  Software diversity cannot recover a cross-polarized analog VTX;
+  fix the VTX antenna first.
 - **AP8 is experimental.**  Repeated AP8 runs can leave the volatile hook
   endpoint unresponsive.  A daemon stop can do the same, as can a long burst
   of back-to-back captures (a direct `antsurvey g3` on N3 reset the endpoint
