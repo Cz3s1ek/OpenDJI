@@ -1,6 +1,8 @@
-# odji-mods — On-Device Mod Framework for DJI Goggles N3 / Goggles 3
+# odji-mods — On-Device Mod Framework for DJI Goggles 2 / Goggles 3 / Goggles N3
 
-> **Status:** Active MIT-licensed mod framework (`libodji_loader.so` + 7 UI/SDR
+For G2, see the [VIDEO0 display mod](mods/g2-video0/README.md) and [analog video bench guide](../docs/g2-analog.md).
+
+> **Status:** Active MIT-licensed mod framework (`libodji_loader.so` + UI/SDR
 > mods) built with Android NDK r27c (API 28, bionic). Zero DJI vendor code or
 > binaries are included or redistributed.
 >

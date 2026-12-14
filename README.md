@@ -1,6 +1,12 @@
 # OpenDJI
 
-**Open-source research, ADB root tooling, on-device UI mod framework, and internal Sparrow2 5.8 GHz SDR stack for personally owned DJI Goggles N3 (`ZV300`) and Goggles 3 (`ZV902`).**
+**Open-source research, on-device UI mods and internal 5.8 GHz SDR for DJI Goggles 2 (G2), Goggles 3 (G3) and Goggles N3.**
+
+| Model | Device | Radio | Start here |
+|---|---|---|---|
+| DJI Goggles 2 (G2) | `ZV900` | Pigeon | [Analog video](docs/g2-analog.md) · [Media playback](docs/g2-media.md) · [Firmware matrix](findings/firmware/zv900-firmware-matrix.md) |
+| DJI Goggles 3 (G3) | `ZV902` | Sparrow2 | [Quick start](#quick-start) · [Build requirements](docs/g3-build-support-requirements.md) |
+| DJI Goggles N3 | `ZV300` | Sparrow2 | [Quick start](#quick-start) · [Firmware matrix](findings/firmware/zv300-firmware-matrix.md) |
 
 > **Scope & Safety:** Strictly for **personally owned hardware**, **receive-only** RF operation (TXDFE register space is hard-blocked in software), and **interoperability/repair**. No DJI firmware binaries, proprietary tools, keys, or flight logs are included in this repository. See [`SECURITY.md`](SECURITY.md).
 
@@ -10,6 +16,7 @@
 
 | Area | Status | What Is Solved |
 |---|---|---|
+| **[G2 analog video](docs/g2-analog.md)** | ✅ Bench verified (G2) | The internal Pigeon receiver decoded live NTSC video in colour on the G2 OLEDs. The [VIDEO0 mod](mods/mods/g2-video0/README.md) displays video beneath the stock OSD. |
 | **Sparrow2 Radio Die Opened (Retail)** | ✅ Live (N3 `0900` & G3 `1400`) | `gpio0` pulse → BootROM `2ca3:0040` → `usbfs`-only `brload` → Little Kernel `18d1:d00d` (`eagle-fpga`), interactive `/dev/ttyS1` console (`20` cmds), and **all 6 die images decrypted to plaintext** on both N3 and G3. |
 | **Internal 5.8 GHz SDR & 2×2 MIMO I/Q** | ✅ Live (N3 `0900` & G3 `1400`) | Volatile Cortex-M7 AP hook (`s2_ap_hook.c` @ `0x00051000`, `s2_ap_hook.bin` / `s2_ap_hook_g3.bin`) opens `usb0bulk10` (`27.37 MB/s` N3 / `27.47 MB/s` G3 USB 3.0), captures live **`15.36 / 30.72 / 61.44 MSPS`** I/Q from `RXDFE2/3`, locks Raceband R1–R8 (`92–163 ms` G3), and expands Band 4 to **`5470.5–5969.5 MHz`**. |
 | **Live SDR Daemon & UI Bridge** | ✅ Live (N3 & G3) | Static ARM64 `s2_sdr_daemon` (`105 KB`, zero libc/libm) integrates `fm_cvbs_demod.c`, runs a 47/67-channel 5.8 GHz scanner, `<100 ms` `DIGITAL ↔ ANALOG` switch (`CMD_RESTORE_DIGITAL`), `25.52 MB/s` `CMD_IQ_STREAM_RAW`, and live over-the-air 5.8 GHz NTSC analog FPV video decoding directly on G3 (`5805 MHz` A4, `-38 dBm`). |
@@ -19,7 +26,13 @@
 
 ---
 
-## Architecture (100% Internal Sparrow2 + E3T ↔ ODJI UI)
+## Receiver architecture
+
+### G2 · Pigeon
+
+The [Pigeon radio](findings/sdr/pigeon-zv900-architecture.md) sends FM samples over USB to `pigeon_sdr_daemon` on the E3T host. The daemon decodes the video and writes frames to shared memory for the display mods.
+
+### G3 and N3 · Sparrow2
 
 ```text
 Sparrow2 Die (Cortex-M7 AP + L1C + RXDFE2/3)
@@ -49,18 +62,24 @@ dji_glasses (libodji_loader.so → /data/local/tmp/odji/mods/)
 
 | Directory | Purpose |
 |---|---|
-| [`sdr/`](sdr/README.md) | Internal Sparrow2 SDR stack: Cortex-M7 hook, ARM64 `s2_sdr_daemon`, freestanding `fm_cvbs_demod`, `usbfs`-only `die_probe`, LK dumper, and one-command launcher |
+| [`sdr/`](sdr/README.md) | [G2 Pigeon receiver](docs/g2-analog.md) and G3/N3 Sparrow2 stack including Cortex-M7 hook, ARM64 `s2_sdr_daemon`, freestanding `fm_cvbs_demod`, `usbfs`-only `die_probe`, LK dumper, and one-command launcher |
 | [`apps/`](apps/README.md) | Application layer on the `odji-sensor-v1` API: live antenna heatmap, coarse direction finder, passive motion score and host-side black-box ring |
-| [`docs/`](docs/odji-sensor-api.md) | The `odji-sensor-v1` contract between the sensor core and applications |
-| [`mods/`](mods/README.md) | MIT `LD_PRELOAD` mod loader, crash guard, UI/SDR companion mods (`analog-menu`, `sdr-view`, `display-hook`, `menu-inject`, `input-guard`), and host tools |
-| [`tools/`](tools/README.md) | Lean host toolbox for DUML protocol (`tools/duml/`), N3/G3 ADB root & die status (`tools/root/`), and multi-gated partition backup/recovery (`tools/safe-restore/`) |
-| [`findings/`](findings/README.md) | Synthesized, verified technical findings on Sparrow2 SDR, root/SELinux/bootchain, mods/display, DUML/DUSS, and firmware matrices |
+| [`docs/`](docs/odji-sensor-api.md) | [G2 analog video](docs/g2-analog.md), [G2 media](docs/g2-media.md) and the `odji-sensor-v1` contract between the sensor core and applications |
+| [`mods/`](mods/README.md) | MIT `LD_PRELOAD` mod loader, crash guard, UI/SDR companion mods (`g2-video0`, `analog-menu`, `sdr-view`, `display-hook`, `menu-inject`, `input-guard`), and host tools |
+| [`tools/`](tools/README.md) | [G2 Pigeon tools](tools/pigeon/README.md), host toolbox for DUML protocol (`tools/duml/`), N3/G3 ADB root & die status (`tools/root/`), and multi-gated partition backup/recovery (`tools/safe-restore/`) |
+| [`findings/`](findings/README.md) | Synthesized, verified technical findings on Pigeon and Sparrow2 SDR, root/SELinux/bootchain, mods/display, DUML/DUSS, and firmware matrices |
 
 ---
 
 ## Quick Start
 
-### 1. ADB Root
+### Goggles 2 (G2)
+
+Follow the [G2 analog bench guide](docs/g2-analog.md) for the [G2 launcher](sdr/g2_analog_start.sh), tuning limits and restore procedure. The Sparrow2 commands below apply only to G3 and N3.
+
+### Goggles 3 and Goggles N3
+
+#### 1. ADB Root
 
 - **Goggles N3 (`fw 01.00.0900`):**
   ```sh
@@ -75,7 +94,7 @@ dji_glasses (libodji_loader.so → /data/local/tmp/odji/mods/)
   python3 tools/root/adb_enable.py --send --yes
   ```
 
-### 2. Back Up Your Partitions First (Read-Only)
+#### 2. Back Up Your Partitions First (Read-Only)
 
 Before modifying anything, take a double-verified SHA-256 backup of all partitions (see [`tools/safe-restore/README.md`](tools/safe-restore/README.md)):
 
@@ -83,7 +102,7 @@ Before modifying anything, take a double-verified SHA-256 backup of all partitio
 python3 tools/safe-restore/safe_restore.py backup --out ~/goggles-backup
 ```
 
-### 3. Build & Launch the Internal Sparrow2 SDR Stack
+#### 3. Build & Launch the Internal Sparrow2 SDR Stack
 
 `sdr/s2_ap_bringup.py` and `sdr/sparrow2_lk_dump.py` auto-detect both **Goggles N3 (`e3t_zv300`)** and **Goggles 3 (`e3t_zv902`)**, and run on both Linux and Windows (`libusb-win32` + WSL2 toolchain).
 
@@ -107,7 +126,7 @@ make -C mods docker
 
 Code and documentation are licensed under the **MIT License** — see [`LICENSE`](LICENSE) (and [`mods/NOTICE`](mods/NOTICE) for pattern attributions).
 
-"DJI", "Goggles N3", and "Goggles 3" are trademarks of DJI. This project is independent research conducted strictly on personally owned hardware for interoperability and repair, and is not affiliated with or endorsed by DJI.
+"DJI", "Goggles 2", "Goggles N3", and "Goggles 3" are trademarks of DJI. This project is independent research conducted strictly on personally owned hardware for interoperability and repair, and is not affiliated with or endorsed by DJI.
 
 ---
 
