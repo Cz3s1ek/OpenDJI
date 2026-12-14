@@ -50,13 +50,23 @@ Usage:
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from duml.client import DumlClient          # noqa: E402
-from duml.transport import UsbTransport     # noqa: E402
+from duml.transport import (                # noqa: E402
+    VID_DJI,
+    TransportError,
+    UsbTransport,
+)
+
+WINDOWS_HINT = (
+    "On Windows the DUML interface (MI4) must be bound to WinUSB for pyusb to\n"
+    "see it: run Zadig (Options > List All Devices) on 'BULK Interface\n"
+    "(Interface 4)' and press Replace Driver, then replug. The browser seeing\n"
+    "the device through WebUSB does not prove pyusb can open it."
+)
 
 SRC_DEFAULT = 0x0A  # blackbox service only answers sender 0x0a
 DST_DEFAULT = 0x5D  # dji_blackbox on N3; O4 air units answer 0x1D (--dst 0x1D)
@@ -72,13 +82,42 @@ def build_payload(client_string: str) -> bytes:
     return bytes([0x01, 0x02, 0x00, len(b) & 0xFF]) + b + b"\x00"
 
 
-def device_alive() -> bool:
+def probe_usb(vid: int = VID_DJI, pid: int | None = None) -> tuple[bool, str]:
+    """Enumerate DJI devices through pyusb; return (some_device_found, report).
+
+    The only discovery path that works on every host OS: ``lsusb`` does not
+    exist on Windows and reports the raw descriptor set, not what pyusb can
+    actually open. Everything here is read-only. The PID is deliberately not
+    used as a filter — the goggles change PID with the USB mode, so the
+    interface (MI4 with 0x04/0x85) is what actually identifies the DUML pipe
+    and ``UsbTransport.find`` decides on that.
+    """
     try:
-        out = subprocess.run(["lsusb", "-d", "2ca3:0020"],
-                             capture_output=True, text=True, timeout=5).stdout
-        return bool(out.strip())
-    except Exception:                                        # noqa: BLE001
-        return False
+        import usb.core
+    except ImportError:
+        return False, ("pyusb is not installed in this python "
+                       f"({sys.executable}); install with: pip install pyusb")
+    try:
+        devs = list(usb.core.find(find_all=True, idVendor=vid) or [])
+    except Exception as exc:                            # noqa: BLE001
+        return False, f"pyusb cannot enumerate USB: {exc}\n{WINDOWS_HINT}"
+
+    if not devs:
+        return False, (f"no DJI device ({vid:04x}) on the USB bus at all.\n"
+                       f"{WINDOWS_HINT}")
+
+    lines = []
+    for d in devs:
+        try:
+            product = d.product
+        except Exception:                               # noqa: BLE001
+            product = None
+        note = ""
+        if pid is not None and d.idProduct != pid:
+            note = f"  (not {vid:04x}:{pid:04x})"
+        lines.append(f"  {d.idVendor:04x}:{d.idProduct:04x} bus {d.bus} "
+                     f"addr {d.address}{' ' + product if product else ''}{note}")
+    return True, "\n".join(lines)
 
 
 def main():
@@ -132,8 +171,9 @@ def main():
         logpath = os.devnull
         jlog = os.devnull
 
-    if not device_alive():
-        print("no DJI DUML device on USB bus (2ca3:0020)", file=sys.stderr)
+    ok, report = probe_usb()
+    if not ok:
+        print(report, file=sys.stderr)
         return 1
 
     src, dst = args.src, args.dst
@@ -168,9 +208,15 @@ def main():
     if args.raw is not None:
         cmds.append((CS, CID, build_payload(args.raw), f"raw {args.raw!r}"))
 
+    try:
+        transport = UsbTransport.find()
+    except TransportError as exc:
+        print(f"!! {exc}", file=sys.stderr)
+        return 1
+
     with open(logpath, "a", buffering=1) as log, \
             open(jlog, "a", buffering=1) as jl, \
-            UsbTransport.find() as t:
+            transport as t:
         client = DumlClient(t, source=src, seq=0xE000)
         log.write(f"# {time.strftime('%H:%M:%S')} blackbox-rce run: "
                   f"{[(f'{c:#04x}/{i:#04x}', n) for c, i, _, n in cmds]}\n")
@@ -209,16 +255,13 @@ def main():
             print(f"RX   {cs:02x}/{cid:02x} [{label}]: silent")
             return None
 
-        from duml.transport import TransportError
         for cs, cid, payload, label in cmds:
-            if not device_alive():
-                print("!! device gone"); break
             try:
                 ex(cs, cid, payload, label)
             except TransportError as exc:
                 print(f"!! transport error on {cs:02x}/{cid:02x}: {exc}")
                 log.write(f"# transport error: {exc}\n")
-                if not device_alive():
+                if not probe_usb()[0]:
                     print("!! device gone mid-run"); break
             time.sleep(0.15)
 

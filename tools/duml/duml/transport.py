@@ -54,13 +54,18 @@ class UsbTransport:
     def find(
         cls,
         vid: int = VID_DJI,
-        pid: int = PID_GOGGLES_N3,
+        pid: int | None = None,
         iface: int = IFACE_DUML,
         ep_out: int = EP_OUT_DUML,
         ep_in: int = EP_IN_DUML,
         on_wire=None,
     ) -> "UsbTransport":
         """Find the goggles and claim the DUML interface, or raise.
+
+        Selection is by interface, not by product id: the goggles change PID
+        with the USB mode they are in (we have seen 2ca3:0020 and 2ca3:0021 on
+        our own units), while the DUML pipe is always MI4 with 0x04/0x85.
+        Pass ``pid`` only to pin a specific mode.
 
         Raises TransportError with an actionable message when the device is
         absent or the interface cannot be claimed (permissions/udev).
@@ -74,11 +79,14 @@ class UsbTransport:
                 "pip install pyusb"
             ) from exc
 
-        devs = list(usb.core.find(find_all=True, idVendor=vid, idProduct=pid) or [])
+        devs = list(usb.core.find(find_all=True, idVendor=vid) or [])
+        if pid is not None:
+            devs = [d for d in devs if d.idProduct == pid]
         if not devs:
             raise TransportError(
-                f"no goggles {vid:04x}:{pid:04x} on USB — connect in PC/OTG "
-                "mode (Settings > About > OTG Wired Connection) and retry"
+                f"no DJI device {vid:04x} on USB — connect in PC/OTG mode "
+                "(Settings > About > OTG Wired Connection) and retry; on "
+                "Windows the DUML interface also needs WinUSB (Zadig)"
             )
 
         # Validate the DUML interface exists in the active configuration.

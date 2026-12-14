@@ -1,9 +1,26 @@
 # duml — a small DUML v1 client for DJI Goggles N3
 
-Dependency-light DUML client written for the Goggles N3 (`2ca3:0020`) in PC/OTG
-mode, talking to the DUML pipe on interface MI4 (bulk OUT `0x04`, IN `0x85`).
+Dependency-light DUML client written for the Goggles N3 in PC/OTG mode,
+talking to the DUML pipe on interface MI4 (bulk OUT `0x04`, IN `0x85`).
 Frame codec is pure stdlib; only the USB transport needs
 [PyUSB](https://pypi.org/project/pyusb/) (1.3.1 tested).
+
+Discovery selects on the **interface**, not on the product id: the goggles
+change PID with the USB mode they are in (we have seen `2ca3:0020` and
+`2ca3:0021` on our own units), while MI4 with `0x04`/`0x85` is the DUML pipe
+either way. `UsbTransport.find(pid=…)` still pins a specific mode if needed.
+
+## Host requirements
+
+**Linux:** pyusb plus a udev rule for the `2ca3` vendor id (or root).
+
+**Windows:** pyusb needs the DUML interface bound to **WinUSB**. Run
+[Zadig](https://zadig.akeo.ie/) → Options → *List All Devices* → *BULK
+Interface (Interface 4)* → WinUSB → *Replace Driver*, then replug. A device
+that works in the browser through WebUSB is not automatically visible to
+pyusb: the browser opens it with its own WinUSB handle. `lsusb` does not exist
+on Windows and is not used for discovery; a failed probe prints every DJI
+device it can see and the interfaces that were exposed.
 
 **Read-only by policy.** The implemented queries are ones proven safe on this
 device (get-version, identity XML pull, heartbeat probe, passive listening).
