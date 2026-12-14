@@ -31,6 +31,12 @@ jobs:
         run: |
           python3 tools/gate_stats.py --selftest
           python3 sdr/quiet_window_probe.py --selftest
+      - name: pigeon and g2-video0 tests
+        run: |
+          python3 tools/pigeon/pigeon_unpack.py selftest
+          python3 -m unittest discover -s tools/pigeon -p 'test_*.py' -v
+          make -C mods test-g2-video0
+          bash -n sdr/g2_analog_start.sh
       - name: application tests
         run: |
           python3 -m unittest discover -s apps/ant-heatmap -p 'test_*.py' -v

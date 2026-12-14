@@ -266,3 +266,29 @@ fi
 if [ -f die-usb/build.sh ] && command -v clang >/dev/null 2>&1; then
     sh die-usb/build.sh
 fi
+
+# Goggles 2 (ZV900 / Pigeon) volatile SDR targets
+if [ -f pigeon_rta7_hook.c ] && [ -f pigeon_rta7_hook.ld ] && command -v arm-none-eabi-gcc >/dev/null 2>&1; then
+    arm-none-eabi-gcc -mcpu=cortex-a7 -marm -O2 -ffreestanding -nostdlib -T pigeon_rta7_hook.ld pigeon_rta7_hook.c -o "$BUILD_TMP"/pigeon_rta7_hook.elf
+    arm-none-eabi-objcopy -O binary "$BUILD_TMP"/pigeon_rta7_hook.elf pigeon_rta7_hook.bin
+    echo "Built pigeon_rta7_hook.bin ($(stat -c%s pigeon_rta7_hook.bin) bytes)"
+fi
+if [ -f pigeon_iq_tx.c ] && command -v arm-none-eabi-gcc >/dev/null 2>&1; then
+    arm-none-eabi-gcc -mcpu=cortex-a7 -marm -O3 -ffreestanding -nostdlib -fno-builtin -static -Wl,--build-id=none -Wl,-e,_start -Wall -Wextra pigeon_iq_tx.c -o pigeon_iq_tx
+    echo "Built pigeon_iq_tx ($(stat -c%s pigeon_iq_tx) bytes)"
+fi
+if command -v clang >/dev/null 2>&1; then
+    AARCH64_LD_G2=""
+    if ! command -v aarch64-linux-gnu-ld >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
+        AARCH64_LD_G2="-fuse-ld=lld"
+    fi
+    G2_AARCH64_FLAGS="--target=aarch64-linux-gnu -mcpu=cortex-a53 -mtune=cortex-a55 -O3 -Wall -Wextra $MATH_FLAG -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -static $AARCH64_LD_G2 -Wl,--build-id=none -Wl,-z,noseparate-code -Wl,-z,max-page-size=4096"
+    if [ -f pigeon_adb.c ]; then
+        clang $G2_AARCH64_FLAGS pigeon_adb.c -o pigeon_adb
+        echo "Built pigeon_adb ($(stat -c%s pigeon_adb) bytes)"
+    fi
+    if [ -f pigeon_sdr_daemon.c ] && [ -f fm_cvbs_demod.c ]; then
+        clang $G2_AARCH64_FLAGS -I. pigeon_sdr_daemon.c fm_cvbs_demod.c -o pigeon_sdr_daemon
+        echo "Built pigeon_sdr_daemon ($(stat -c%s pigeon_sdr_daemon) bytes)"
+    fi
+fi

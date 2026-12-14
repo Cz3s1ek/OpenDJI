@@ -1,0 +1,7 @@
+{
+  "name": "g2-video0",
+  "version": "0.1.0",
+  "description": "Route C direct VIDEO0 (plane 4) hardware display renderer for DJI Goggles 2 (ZV900)",
+  "targets": ["e3t_zv900"],
+  "requires": ["display-hook"]
+}

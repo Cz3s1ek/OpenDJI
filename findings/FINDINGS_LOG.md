@@ -4,6 +4,12 @@ Newest first. Status: ✅ live-verified on hardware · ⚠️ static / host-veri
 
 ---
 
+## 2026-12-14
+
+| Finding | Status | Source |
+|---|---|---|
+| **Goggles 2 (`ZV900` / Pigeon) internal analog RX + Route C `VIDEO0` + `--restore` live-verified end to end.** Reproducible offline patcher [`tools/pigeon/pigeon_patch_analog.py`](../tools/pigeon/pigeon_patch_analog.py) builds `normal_adb_plain.img`, `cp_analog_plain.img`, and `info_plain.img` from stock backups; `sdr/pigeon_bringup.py --keepalive` loads them via LK mode 0 (`modem-pub_key` omitted) with zero flash/OTP writes. `sdr/pigeon_rta7_hook.c` captures 1.5 ms IQ16 halves from `0xFAD40000` using a 4-tier 5-instruction `ubfx` auto-shifter (`0/2/4/6`, `<0.9 ms`/half) and bounded `CMD_STREAM` (44 halves = 66 ms, `ovr=0`, avoids the >3 s CP heartbeat watchdog). `sdr/pigeon_iq_tx.c` runs a `2×`-unrolled `clz`-normalized 16 KiB L1-LUT FM-S8 discriminator on Pigeon AP0 and batches 92 KB writes over `/dev/usb-ffs/bulk10/ep2`. `sdr/pigeon_sdr_daemon.c` drains `ep 0x8b` with a 16×15,360 B async `usbfs` ring + `20 ms` chunk-gap reset (`rows=240`, `fps=5..10`, `~5.1 MB/s`, `analog.status`/`analog.cmd` IPC). `mods/mods/g2-video0/` acquires hardware plane `VIDEO0` (`plane_id=4`, `ARGB8_I32=20014`, `1920×1080`) directly under stock `GRAP0` OSD (`last_rc=0`, 1200+ pushed frames). `CMD_SET_NF` (`DACR`+`VBAR`-safe `safe_write16_asm`) updates all 89 `RTOS` + 43 `X164` DDR slots with `faults=0`, while live 5804 vs 5826 MHz RF testing showed CEVA `X164` caches its channel in private TCM after boot — channel selection uses `pigeon_patch_analog.py --freq <MHz>` + LK reload. [`sdr/g2_analog_start.sh`](../sdr/g2_analog_start.sh) wraps `--start`/`--status`/`--stop`, and `--restore` returns `2ca3:5002` (`ff/43/01`) and stock `dji_glasses` cleanly. | ✅ live (`e3t_zv900` `10.00.81.84`) | [g2-analog](../docs/g2-analog.md), [pigeon-zv900-architecture](sdr/pigeon-zv900-architecture.md) |
+
 ## 2026-12-13
 
 | Finding | Status | Source |

@@ -103,6 +103,24 @@ int odji_display_hook_repush(void)
     return rc;
 }
 
+/* Expose the captured display HAL instance handle and a direct plane push
+ * helper so companion mods (e.g. G2 Route C VIDEO0 plane 4) can acquire and
+ * drive a separate hardware plane without disturbing GRAP0 state. */
+__attribute__((visibility("default")))
+void *odji_display_hook_get_handle(void)
+{
+    return g_have_args ? g_last_handle : NULL;
+}
+
+__attribute__((visibility("default")))
+int odji_display_hook_push_direct(int plane_id, void *frame_buf)
+{
+    if (!g_have_args || !g_real || !frame_buf) return -1;
+    int rc = g_real(g_last_handle, plane_id, frame_buf);
+    if (rc == 0) odji_health_frame();
+    return rc;
+}
+
 #ifndef ODJI_DISPLAY_HOOK_TEST
 static void dh_log(const char *fmt, ...)
 {

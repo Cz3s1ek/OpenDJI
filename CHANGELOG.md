@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased (Live Analog VTX Decode, Goggles 3 SDR Parity & Public Cleanup)
+## Unreleased (Live Analog VTX Decode, Goggles 2/3 SDR Parity & Public Cleanup)
+
+- **Goggles 2 (`ZV900` / Pigeon) internal 5.8 GHz analog RX + Route C `VIDEO0` pipeline.**
+  Added [`tools/pigeon/`](tools/pigeon/README.md) (`pigeon_unpack.py`,
+  `pigeon_repack.py`, `pigeon_patch_analog.py`), Pigeon volatile bringup &
+  streaming stack (`sdr/pigeon_bringup.py`, `sdr/pigeon_adb.c`,
+  `sdr/pigeon_rta7_hook.c` with 4-tier `ubfx` auto-shift + `DACR`/`VBAR`-safe
+  `CMD_SET_NF`, `sdr/pigeon_iq_tx.c` 16 KiB `clz`-LUT `FM_S8` + 92 KB batching,
+  `sdr/pigeon_sdr_daemon.c` 16-URB async `bulk10` + `analog.status`/`analog.cmd`,
+  `sdr/g2_analog_start.sh`, plus `pigeon_dmi_cmd.c`/`pigeon_peek.c`/`pigeon_ddr_scan.c`),
+  and Route C direct `VIDEO0` renderer [`mods/mods/g2-video0/`](mods/mods/g2-video0/README.md)
+  (with `odji_display_hook_get_handle`/`odji_display_hook_push_direct` in
+  `display_hook.c`). Live-verified on `e3t_zv900` (`10.00.81.84`) with R5 VTX,
+  `VIDEO0` (`plane_id=4`), and full stock `--restore`. See
+  [`docs/g2-analog.md`](docs/g2-analog.md) and
+  [`findings/sdr/pigeon-zv900-architecture.md`](findings/sdr/pigeon-zv900-architecture.md).
 
 - **The quiet window is confirmed on the N3: 0 changed bytes at `0x73340000`.**
   With the `za530_lite` AP hook loaded, `quiet_window_probe.py` sampled 30 times at

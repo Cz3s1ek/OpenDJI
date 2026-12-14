@@ -1,8 +1,9 @@
 # Pigeon (ZV900 Goggles 2) — SDR Die Architecture, Boot Chain & Plaintext Firmware Map
 
-**Status: ✅ live identity, USB map and root ADB on the bench ZV900 (2026-12-12);
-✅ offline plaintext decryption of every Pigeon image; ⚠️ live Pigeon shell / ADB
-and live SDR debug read/write are not opened yet.**
+**Status: ✅ live identity, USB map, volatile Pigeon ADB root, RTA7 IQ ring,
+on-die `FM_S8` (`bulk10`), Route C `VIDEO0` display, and `--restore` verified on
+the bench ZV900 (2026-12-12..14); ✅ offline plaintext decryption and
+reproducible image patching of every Pigeon image.**
 
 This is the Goggles 2 (`ZV900`) counterpart to
 [`sparrow2-architecture.md`](sparrow2-architecture.md). The radio die is **not**
@@ -876,6 +877,17 @@ the next steps are `fbgetvar`/`fboem` mapping (read-only), then either a
 service-domain exec for `SDR_AP_CMD_SDR_DEBUG_READ` or the Pigeon `dji_amt`
 `popen` endpoint (`vt_gnd/2`). A modified image flash remains option 3 and is
 not part of this run.
+
+---
+
+---
+
+## 10. Live-Verified Volatile SDR & Route C `VIDEO0` Pipeline (2026-12-13..14)
+
+- **Reproducible image patching & volatile LK boot:** `tools/pigeon/pigeon_patch_analog.py` + `pigeon_repack.py` + `sdr/pigeon_bringup.py --keepalive` boot `normal_adb_plain.img` (Pigeon iface 6 `ff/42/01` ADB), `cp_analog_plain.img` (`RTOS` hook at `0x10230c00` via `bl` at `0x0586ac`, widened 5.8 GHz Band 4 `0x08ec..0x0adf` `5470.0–5969.0 MHz`), and `info_plain.img` with `modem-pub_key` omitted (LK mode 0). `--restore` + `setprop dji.glasses_service 1` returns 100% to stock (`ff/43/01`).
+- **RXDFE capture & RTA7 watchdog boundary:** Chain 0 DMA ping-pong sits at `0xFAD40000` (`0x2D000` B = 46,080 IQ16 samples = 3.0 ms @ 15.36 MSPS; Chain 1 at `0xFAD9A000`). Blocking `rta7_hook_body()` for >3 s in `CMD_STREAM` trips the CP heartbeat watchdog; bounded `CMD_STREAM` chunks (`44..200` halves = `66..300 ms`) run indefinitely with zero resets and `ovr=0`. A 4-tier 5-instruction `ubfx` auto-shifter (`0/2/4/6`) keeps copy time `<0.9 ms` per 1.5 ms half while preserving dynamic range on weak VTXs (`±48` `IQ16` at `sh=0`).
+- **On-die `FM_S8` + async USB 3.0 `bulk10` + `VIDEO0`:** `pigeon_iq_tx.c` converts IQ8 via a `2×`-unrolled `clz`-normalized 16 KiB L1-LUT and batches 92,160 B writes to `/dev/usb-ffs/bulk10/ep2`. Host `pigeon_sdr_daemon.c` drains `ep 0x8b` via 16×15,360 B async URBs (`20 ms` gap reset), writes `sdr-canvas.shm`, and `mod_g2_video0.so` acquires `VIDEO0` (`plane_id=4`, `ARGB8_I32=20014`, `1920×1080`) cleanly under stock `GRAP0` OSD.
+- **Runtime `CMD_SET_NF` finding:** `safe_write16_asm` (temporary `DACR=0xFFFFFFFF` + local `VBAR` Data Abort trap) writes all 89 `RTOS` + 43 `X164` DDR slots with `faults=0` and zero crashes, but live 5804 vs 5826 MHz RF testing confirmed CEVA `X164` caches its tuned channel in private TCM after boot — channel changes require `pigeon_patch_analog.py --freq <MHz>` + LK reload.
 
 ---
 

@@ -12,20 +12,19 @@ On 2026-12-12 the connected unit identified as `e3t_zv900`, Android 9,
 incremental 19109. The operator reported a running 5.8 GHz analog camera.
 Frequency, standard and received strength were not measured.
 
-## 2026-12-13 — live Pigeon NTSC
+## 2026-12-13 / 2026-12-14 — live Pigeon NTSC & Route C `VIDEO0`
 
 | Stage | Result |
 |---|---|
-| Die ownership | Volatile root on the current build (`10.00.81.84`), see [`findings/sdr/pigeon-zv900-architecture.md`](../findings/sdr/pigeon-zv900-architecture.md) §2d |
-| IQ source | RTA7 hook copies 1.5 ms IQ16 halves from `0xFAD40000` into a 128-slot IQ8 ring at `0x0F000000` |
-| Discriminator | `pigeon_iq_tx.c` integer FM-S8 on Pigeon AP0 (`127` codes = π rad), streamed over `/dev/usb-ffs/bulk10` (iface 10, ep `0x8b`) at 15.36 MB/s |
-| Host demod | `pigeon_sdr_daemon.c` feeds `fm_cvbs_push_phase_i8()` directly into `fm_cvbs_demod.c` (no second atan2) |
-| Display | `sdr-canvas.shm` → `mod_sdr_view.so` + `mod_display_hook.so` inside `dji_glasses` (1920×1080 `ARGB8_I32`, GRAP0) |
-| Picture | Full `rows=240` fields, first `color=1` NTSC colour lock on the G2 OLEDs |
+| Die ownership | Volatile LK mode-0 (`0x214`, `modem-pub_key` omitted) on `10.00.81.84` via [`tools/pigeon/pigeon_patch_analog.py`](../tools/pigeon/pigeon_patch_analog.py) + [`sdr/pigeon_bringup.py`](../sdr/pigeon_bringup.py); `--restore` returns 100% stock |
+| IQ source | Read-only RTA7 hook ([`sdr/pigeon_rta7_hook.c`](../sdr/pigeon_rta7_hook.c)) with 4-tier 5-instruction `ubfx` auto-shift (`0/2/4/6`) copies 1.5 ms IQ16 halves from `0xFAD40000` into a 128-slot IQ8 ring at `0x0F000000` via bounded `CMD_STREAM` (44 halves = 66 ms, `ovr=0`, zero watchdog trips) |
+| Discriminator | [`sdr/pigeon_iq_tx.c`](../sdr/pigeon_iq_tx.c) `2×`-unrolled `clz`-normalized 16 KiB L1-LUT FM-S8 on Pigeon AP0 (`127` codes = π rad), 92 KB batched writes over `/dev/usb-ffs/bulk10` (iface 10, ep `0x8b`) |
+| Host demod | [`sdr/pigeon_sdr_daemon.c`](../sdr/pigeon_sdr_daemon.c) 16-URB async `usbfs` ring + `20 ms` chunk-gap reset feeds `fm_cvbs_push_phase_i8()` into `fm_cvbs_demod.c` (`analog.status`/`analog.cmd` IPC, 2 s lock holdover) |
+| Display (Route C) | `sdr-canvas.shm` → [`mod_g2_video0.so`](../mods/mods/g2-video0/README.md) + `mod_display_hook.so` acquires `VIDEO0` (`plane_id=4`, `ARGB8_I32=20014`, `1920×1080`) directly under stock `GRAP0` OSD (`last_rc=0`, 1200+ pushed frames verified live) |
+| Picture & Tuning | Full `rows=240` fields, `color=1` NTSC lock verified on G2 OLEDs; `CMD_SET_NF` (`DACR`+`VBAR`-safe) updates all 89 `RTOS` + 43 `X164` DDR slots with `faults=0`, while live R5 (`5804` vs `5826 MHz`) testing showed CEVA `X164` caches its channel in private TCM after boot, so channel changes use `pigeon_patch_analog.py --freq <MHz>` + ~30 s LK reload |
+| One-command launcher | [`sdr/g2_analog_start.sh`](../sdr/g2_analog_start.sh) (`--start`, `--status`, `--stop`/`--restore`) |
 
-Still open: sustained frame rate (the burst discriminator is the bottleneck; see
-the divide-free `sdr/fm_atan2_lut.c`), and the stock liveview/mdc injection
-path ([`findings/mods-and-ui/g2-display-and-liveview.md`](../findings/mods-and-ui/g2-display-and-liveview.md)).
+Still open: runtime CEVA `X164` frequency-change path without LK reload, and the stock `libOmxMdcSenderSink` liveview injection path ([`findings/mods-and-ui/g2-display-and-liveview.md`](../findings/mods-and-ui/g2-display-and-liveview.md)).
 
 DJI's [Goggles 2 FAQ](https://www.dji.com/support/product/goggles-2) lists no
 stock analog video input. This describes the product's supported functions.

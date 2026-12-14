@@ -21,6 +21,7 @@ LOADER  := $(BUILD)/libodji_loader.so
 MODS    := $(BUILD)/mod_menu_inject.so \
            $(BUILD)/mod_analog_menu.so \
            $(BUILD)/mod_sdr_view.so \
+           $(BUILD)/mod_g2_video0.so \
            $(BUILD)/mod_input_guard.so \
            $(BUILD)/mod_display_hook.so \
            $(BUILD)/mod_sounds.so \
@@ -30,8 +31,8 @@ MODS    := $(BUILD)/mod_menu_inject.so \
 BUILD_H := build_host
 
 .PHONY: all loader mods clean docker check-host test-host test-menu test-analog \
-	test-sdr-view test-input test-display-hook test-sounds test-background \
-	test-health
+	test-sdr-view test-g2-video0 test-input test-display-hook test-sounds \
+	test-background test-health
 
 all: loader mods
 
@@ -51,6 +52,9 @@ $(BUILD)/mod_analog_menu.so: mods/analog-menu/analog_menu.c api.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
 
 $(BUILD)/mod_sdr_view.so: mods/sdr-view/sdr_view.c api.h | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
+
+$(BUILD)/mod_g2_video0.so: mods/g2-video0/g2_video0.c api.h | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
 
 $(BUILD)/mod_input_guard.so: mods/input-guard/input_guard.c api.h | $(BUILD)
@@ -74,6 +78,7 @@ check-host:
 	    mods/menu-inject/menu_inject.c \
 	    mods/analog-menu/analog_menu.c \
 	    mods/sdr-view/sdr_view.c \
+	    mods/g2-video0/g2_video0.c \
 	    mods/input-guard/input_guard.c \
 	    mods/display-hook/display_hook.c \
 	    mods/sounds/sounds.c \
@@ -81,7 +86,7 @@ check-host:
 	    mods/clip-poll/clip_poll.c
 	@echo "host syntax OK"
 
-test-host: test-health test-menu test-analog test-sdr-view test-input \
+test-host: test-health test-menu test-analog test-sdr-view test-g2-video0 test-input \
 	   test-display-hook test-sounds test-background test-clip-poll
 	python3 -m unittest discover -s host -p test_elf_validate.py -v
 
@@ -103,6 +108,10 @@ test-analog:
 
 test-sdr-view:
 	sh mods/sdr-view/test_host.sh
+
+test-g2-video0:
+	$(HOSTCC) -O2 -Wall -Wextra mods/g2-video0/test_g2_video0.c -o $${TMPDIR:-/tmp}/test_g2_video0
+	$${TMPDIR:-/tmp}/test_g2_video0
 
 # input-guard: absolute-jump/trampoline/patch encoding + suppression decision.
 test-input:
