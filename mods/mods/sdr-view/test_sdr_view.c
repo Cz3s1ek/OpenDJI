@@ -14,6 +14,18 @@ int main(void)
 {
     sv_canvas_hdr_t h;
     memset(&h, 0, sizeof h);
+    sv_cadence_t c = {0};
+    h.reserved[1] = 7; h.reserved[2] = UINT32_MAX-10; h.reserved[3] = 1;
+    sv_record(&c, &h, UINT32_MAX-5, 0);
+    h.reserved[1] = 10;
+    sv_record(&c, &h, 5, -1);
+    sv_record(&c, &h, 7, 0);
+    assert(c.missed == 2 && c.repeats == 1 && c.received == 3);
+    assert(c.pushed == 2 && c.failed == 1 && c.max_gap_us == 11 && c.max_age_us == 18);
+    h.reserved[3] = 2;
+    sv_record(&c, &h, 8, 0);
+    assert(c.received == 1 && !c.missed && !c.failed);
+    memset(&h, 0, sizeof h);
     h.magic = SV_CANVAS_MAGIC;
     h.w = SV_CANVAS_W;
     h.h = SV_CANVAS_H;

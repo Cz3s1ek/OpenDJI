@@ -4,8 +4,11 @@
 at 90–95 %, of which roughly 2.2 cores are ours. Where does that time actually go,
 what did we already remove, and what is left to take?
 
-**Status:** host-measured (x86 reference) plus static AArch64 analysis. The
-on-device numbers are still unmeasured — §6 adds the instrumentation to get them.
+**16 December update.** The original estimates below are host measurements
+and static AArch64 analysis. [N3 on-device replay](n3-bench.md) measured
+a median 2,022 ms profiled scalar and 916 ms pinned parallel processing
+per 1,001 ms of synthetic NTSC. The paced run still missed 212 deadlines.
+These measurements exclude RF intake, the display consumer and panel.
 
 ---
 

@@ -191,14 +191,19 @@ static inline int m7c_within(uint32_t base, uint32_t len, uint32_t lo, uint32_t 
  * is why the ring move is a correctness fix that stands on its own and why the bench
  * probe (sdr/quiet_window_probe.py) samples the window before anything is cached.
  *
- * G3 1400 and G3 1600: no.  The G3 M7 images in our archive are PRAK/TBIE encrypted and
- * decrypted only on-device, so we have no G3 L1C/CP/DSP image to analyse; the G3 1600
- * numbers in tinkerglass-4ant-20mhz.md are somebody else's unit and firmware. */
+ * G3 1400 and G3 1600: the M7 images in the archive are PRAK/TBIE encrypted and
+ * decrypted only on-device, so no G3 image can be analysed for constants.  The bench
+ * probe settled it empirically instead: on Goggles 3 (e3t_zv902, fw 01.00.1600,
+ * 2026-12-15) the quiet window held across 30 samples while stock's HARQRAM0 I/Q
+ * blocks kept moving (positive control), so only the 1600 target is eligible.
+ * The probe verdict is per-unit evidence, not a proof for every G3 image; the run-time
+ * overlap checks cannot establish whether another firmware uses the window. */
 static inline int m7c_range_ok(uint32_t target, uint32_t base, uint32_t len)
 {
     uint32_t rb, rl, srd;
     if (!m7c_window_valid(base, len)) return M7C_ERR_ALIGN;
-    if (target == M7C_TARGET_N3_0900) {
+    if (target == M7C_TARGET_N3_0900 ||
+        target == M7C_TARGET_G3_1600) {
         if (!m7c_within(base, len, M7C_QUIET_BASE, M7C_QUIET_LEN)) return M7C_ERR_RANGE;
         return m7c_plan(base, len, &rb, &rl, &srd);
     }

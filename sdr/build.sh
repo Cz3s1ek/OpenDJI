@@ -23,8 +23,18 @@ LTO_FLAG=""
 # ODJI_PGO=<profdata> applies a host-generated profile to the demod.
 PGO_FLAG=""
 [ -n "${ODJI_PGO:-}" ] && PGO_FLAG="-fprofile-instr-use=${ODJI_PGO}"
+# ODJI_M7_DCACHE=1 compiles the M7 D-cache window into the AP hooks (a3 bit 25
+# of CMD_IQ_DEMOD_S8 / CMD_IQ_STREAM_*).  The streaming ring then has to live in
+# the quiet 512 KiB at 0x73340000; on G3 targets that is only true when this
+# flag is set (see the override in s2_ap_hook.c).  Off by default: the shipped
+# hooks run with the core's D-cache disabled, exactly like stock.
+DCACHE_FLAG=""
+[ "${ODJI_M7_DCACHE:-0}" = 1 ] && DCACHE_FLAG="-DODJI_M7_DCACHE=1"
+# Matched raw bench binaries only. Ordinary readers require exact payloads.
+RAW_STATS_FLAG=""
+[ "${ODJI_RAW_STATS_TAIL:-0}" = 1 ] && RAW_STATS_FLAG="-DODJI_RAW_STATS_TAIL=1"
 
-CFLAGS="-mcpu=cortex-m7 -mthumb -Os -ffreestanding -fno-builtin -nostdlib -Wall -Wextra"
+CFLAGS="-mcpu=cortex-m7 -mthumb -Os -ffreestanding -fno-builtin -nostdlib -Wall -Wextra $DCACHE_FLAG $RAW_STATS_FLAG"
 
 if command -v arm-none-eabi-gcc >/dev/null 2>&1; then
     ARM_CC="arm-none-eabi-gcc"
@@ -101,7 +111,7 @@ if command -v clang >/dev/null 2>&1; then
     fi
     AARCH64_FLAGS="--target=aarch64-linux-gnu -mcpu=cortex-a53 -O2 -Wall -Wextra -fno-stack-protector -nostdlib -nostdinc -fno-builtin -static $AARCH64_LD -Wl,--build-id=none -Wl,-z,noseparate-code -Wl,-z,max-page-size=4096"
     if [ -f s2_usb3_ctl.c ]; then
-        clang $AARCH64_FLAGS -o s2_usb3_ctl s2_usb3_ctl.c usb_bulk.c
+        clang $AARCH64_FLAGS $RAW_STATS_FLAG -o s2_usb3_ctl s2_usb3_ctl.c usb_bulk.c
         echo "Built s2_usb3_ctl ($(stat -c%s s2_usb3_ctl) bytes)"
     fi
     if [ -f s2_sdr_daemon.c ]; then
@@ -109,8 +119,18 @@ if command -v clang >/dev/null 2>&1; then
         # to analog.status; it costs two clock_gettime calls per analog iteration.
         PROFILE_FLAG=""
         [ -n "${ODJI_PROFILE:-}" ] && PROFILE_FLAG="-DODJI_PROFILE"
+        # Opt-in AArch64 experiments. Affinity is restricted to offline replay.
+        case "${ODJI_CVBS_MODE:-scalar}" in
+            scalar) ;;
+            profile) PROFILE_FLAG+=" -DODJI_CVBS_PROFILE" ;;
+            neon) PROFILE_FLAG+=" -DODJI_CVBS_NEON" ;;
+            parallel|pinned)
+                PROFILE_FLAG+=" -DODJI_CVBS_NEON -DODJI_CVBS_WORKER"
+                if [[ $ODJI_CVBS_MODE == pinned ]]; then PROFILE_FLAG+=" -DODJI_CVBS_PIN"; fi ;;
+            *) echo "Invalid ODJI_CVBS_MODE" >&2; exit 2 ;;
+        esac
         # -mtune=cortex-a55 schedules for the E3T A55 while keeping the A53 ISA.
-        clang --target=aarch64-linux-gnu -mcpu=cortex-a53 -mtune=cortex-a55 -O3 -Wall -Wextra $PROFILE_FLAG $MATH_FLAG $LTO_FLAG $PGO_FLAG -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -static $AARCH64_LD -Wl,--build-id=none -Wl,-z,noseparate-code -Wl,-z,max-page-size=4096 -o s2_sdr_daemon s2_sdr_daemon.c fm_cvbs_demod.c analog_routes.c rx_diversity.c
+        clang --target=aarch64-linux-gnu -mcpu=cortex-a53 -mtune=cortex-a55 -O3 -Wall -Wextra $DCACHE_FLAG $PROFILE_FLAG $MATH_FLAG $LTO_FLAG $PGO_FLAG -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -static $AARCH64_LD -Wl,--build-id=none -Wl,-z,noseparate-code -Wl,-z,max-page-size=4096 -o s2_sdr_daemon s2_sdr_daemon.c fm_cvbs_demod.c analog_routes.c rx_diversity.c
         echo "Built s2_sdr_daemon ($(stat -c%s s2_sdr_daemon) bytes)"
     fi
     if [ -f fm_cvbs_demod.c ]; then
@@ -123,6 +143,7 @@ fi
 if [ -f fm_cvbs_demod.c ] && [ -f test_fm_cvbs.c ] && command -v gcc >/dev/null 2>&1; then
     gcc -O3 $MATH_FLAG -Wall -Wextra -DODJI_FM_CVBS_TEST fm_cvbs_demod.c rx_diversity.c test_fm_cvbs.c -lm -o "$BUILD_TMP"/test_fm_cvbs_build
     "$BUILD_TMP"/test_fm_cvbs_build
+    "$BUILD_TMP"/test_fm_cvbs_build --n3-sync
     "$BUILD_TMP"/test_fm_cvbs_build --transients
     "$BUILD_TMP"/test_fm_cvbs_build --diversity
     rm -f "$BUILD_TMP"/test_fm_cvbs_build

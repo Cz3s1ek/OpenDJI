@@ -1,5 +1,9 @@
 # Goggles N3 analog video at field rate
 
+**16 December follow-up.** See [N3-01/02](n3-bench.md) for measured
+decoder deadlines, the gap suite and antenna simulations. This survey
+records the earlier search and the sources behind the experiment design.
+
 14 December 2026 · ZV300 · OpenDJI baseline `3fd8ae0`. No new device run.
 
 **First target:** deliver one fresh progressive image per valid NTSC field.

@@ -11,6 +11,7 @@ Status badges: ✅ live-verified on hardware · ⚠️ static RE / host-verified
 
 | Document | Summary | Status |
 |---|---|---|
+| [N3 decoder and antenna bench](sdr/n3-bench.md) | N3-01/02 replay, 40 gap cases, unique fields, NEON, DMA boundaries and four-way simulation | Earlier on-device replay and current offline tests |
 | [Analog DVR design](sdr/analog-dvr-design.md) | Capture, encoder and recording budget | Design only |
 | [N3 analog video and cadence](sdr/n3-analog-cadence.md) | ZV300 repository survey, antenna selection, demodulation, and display timing | External reports + offline replay |
 | [`sdr/sparrow2-architecture.md`](sdr/sparrow2-architecture.md) | Internal `2ca3:1020` C5 die, `gpio0` → BootROM `2ca3:0040` → `usbfs` `brload` → LK `18d1:d00d` (`eagle-fpga`), `/dev/ttyS1` 20-cmd console, plaintext decryption of all 6 die images (`1.77 MB`) | ✅ |

@@ -43,8 +43,13 @@ run_m7() {
 run_aarch64() {
     if ! have clang; then echo "skip aarch64: no clang" >&2; return 0; fi
     echo "== aarch64 bench tool"
+    # The default GNU ld may only know x86_64 emulation; fall back to lld, which
+    # targets aarch64 regardless of the host linker.
+    local ldflag=""
+    if have ld.lld || have lld; then ldflag="-fuse-ld=lld"; fi
+    # shellcheck disable=SC2086
     clang --target=aarch64-linux-gnu -mcpu=cortex-a53 -O2 -Wall -Wextra \
-        -fno-stack-protector -nostdlib -nostdinc -fno-builtin -static \
+        -fno-stack-protector -nostdlib -nostdinc -fno-builtin -static $ldflag \
         -Wl,--build-id=none -Wl,-z,noseparate-code -Wl,-z,max-page-size=4096 \
         -o "$OUT/s2_usb_bench" s2_usb_bench.c
     ls -l "$OUT/s2_usb_bench"

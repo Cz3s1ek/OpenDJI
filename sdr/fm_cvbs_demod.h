@@ -25,6 +25,10 @@
 extern "C" {
 #endif
 
+#ifdef ODJI_CVBS_WORKER
+int cvbs_start_worker(void);
+#endif
+
 #define CVBS_OUT_W      640
 #define CVBS_OUT_H_MAX  288   /* 240 active lines NTSC, 288 active lines PAL (single field) */
 
@@ -198,14 +202,22 @@ typedef struct {
     uint64_t line_sum;
     uint32_t line_n;
     uint32_t line_avg_x100;
+    float    sync_height_avg;  /* stable pulse height for luma recovery */
     uint32_t vbi_blanked;      /* vertical-interval lines drawn black */
     uint32_t interp_rows;      /* rows rebuilt from neighbours at field end */
+    /* Last field, before any standard switch. Black pixels alone are not
+     * evidence of a lost line. Account for the source of each row separately. */
+    uint16_t height_last, rows_interp, rows_held, rows_blank;
+    uint16_t black_rows, black_bands;
+    uint32_t reacquired_levels, rejected_vsync, free_wraps;
+    uint8_t  stage_blank[CVBS_STAGE_LINES];
+    uint8_t  row_blank[CVBS_OUT_H_MAX];
     uint8_t  row_written[CVBS_OUT_H_MAX];  /* rows written in the current field */
     /* Coverage of the field that just ended, snapshotted before row_written is
      * cleared.  Host harnesses need it to score a field on the rows it actually
      * produced instead of on rows that still hold the previous field. */
     uint8_t  row_prev[CVBS_OUT_H_MAX];
-    uint16_t rows_last_field;
+    uint16_t rows_last_field;  /* decoded picture rows only */
     int      color_locked;
     float    last_burst_amp;
     float    est_snr_db;
@@ -266,6 +278,7 @@ void fm_cvbs_blit_640x360(const fm_cvbs_demod_t *d, uint32_t *dst_argb, int dst_
 /* Host-test hook: render the current line_buf as one scanline.  Not built into the daemon. */
 void fm_cvbs_decode_line_test(fm_cvbs_demod_t *d);
 /* Host-test hook: run the field-end dropout repair. */
+void fm_cvbs_finish_test(fm_cvbs_demod_t *d);
 void fm_cvbs_interp_test(fm_cvbs_demod_t *d);
 #endif
 

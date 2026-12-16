@@ -65,6 +65,36 @@ typedef struct {
     uint32_t reserved[7];
 } sv_canvas_hdr_t;
 
+/* Decoder IDs, not proof of optical presentation. Unsigned differences
+ * allow the low word of the monotonic microsecond clock to wrap. */
+typedef struct {
+    uint32_t epoch, last, received, missed, repeats, pushed, failed;
+    uint32_t last_us, max_gap_us, max_age_us, start_us;
+} sv_cadence_t;
+
+static void sv_record(sv_cadence_t *c, const sv_canvas_hdr_t *h, uint32_t now, int rc)
+{
+    uint32_t id = h->reserved[1], epoch = h->reserved[3];
+    if (!epoch) return;
+    if (epoch != c->epoch) {
+        *c = (sv_cadence_t){ .epoch = epoch, .start_us = now };
+    } else {
+        uint32_t delta = id - c->last;
+        if (!delta) c->repeats++;
+        else c->missed += delta - 1u;
+        uint32_t gap = now - c->last_us;
+        if (gap > c->max_gap_us) c->max_gap_us = gap;
+    }
+    c->received++;
+    c->last = id;
+    c->last_us = now;
+    uint32_t age = now - h->reserved[2];
+    if (age > c->max_age_us) c->max_age_us = age;
+    if (rc == 0) c->pushed++;
+    else c->failed++;
+}
+
+
 /* Pure 2x centered upscale blit (640x360 -> 1280x720 at x=320, y=180) into 1920x1080 ARGB.
  * Also exported for host unit testing. */
 void sv_blit_2x_centered(uint32_t *dst_fb, int dst_w, int dst_h,
@@ -292,6 +322,11 @@ static int sv_shm_init(void)
 {
     int fd = open(SV_CANVAS_SHM, O_RDONLY);
     if (fd < 0) return -1;
+    struct stat st;
+    if (fstat(fd, &st) || st.st_size < (off_t)sizeof(odji_canvas_shm_t)) {
+        close(fd);
+        return -1;
+    }
     void *m = mmap(NULL, sizeof(odji_canvas_shm_t), PROT_READ, MAP_SHARED, fd, 0);
     close(fd);
     if (m == MAP_FAILED) return -1;
@@ -384,6 +419,7 @@ static void *sv_worker_main(void *arg)
     int back_trig = 0;
     uint32_t last_seq = 0;
     int held = 0;
+    sv_cadence_t cadence = {0};
     long last_scan = sv_now_ms();
 
     while (g_run) {
@@ -411,21 +447,31 @@ static void *sv_worker_main(void *arg)
             sv_find_surfaces();
             pthread_mutex_unlock(&g_px_mtx);
             last_scan = now;
+            if (!g_shm_canvas && sv_shm_init() == 0) last_seq = 0;
             if (sv_surfaces_differ(before, before_n, g_surfs, g_nsurf)) {
                 usleep(50000);
                 continue;
             }
         }
+        unsigned poll_us = g_shm_canvas && g_nsurf && g_canvas.hdr.reserved[3]
+                           ? 2000u : 16000u;
+        /* Poll only the sequence while waiting. A full read copies 921 KB. */
+        if (g_nsurf > 0 && g_shm_canvas && last_seq &&
+            __atomic_load_n(&g_shm_canvas->hdr.seq, __ATOMIC_ACQUIRE) == last_seq) {
+            usleep(poll_us);
+            continue;
+        }
         if (g_nsurf > 0 && sv_read_canvas() == 0) {
             if ((g_canvas.hdr.mode == 1u || g_canvas.hdr.mode == 2u) &&
                 g_canvas.hdr.seq != last_seq) {
                 last_seq = g_canvas.hdr.seq;
+                int rc = -1;
                 if (g_g2_full && g_repush_with_pre) {
                     pthread_mutex_lock(&g_px_mtx);
                     memcpy(g_latest_px, g_canvas.pixels, sizeof(g_latest_px));
                     g_has_frame = 1;
                     pthread_mutex_unlock(&g_px_mtx);
-                    int rc = g_repush_with_pre();
+                    rc = g_repush_with_pre();
                     if (rc == 0 && !held && g_nsurf >= 2 && g_set_hold_ui) {
                         g_set_hold_ui(1);
                         held = 1;
@@ -436,11 +482,23 @@ static void *sv_worker_main(void *arg)
                         sv_blit_2x_centered(g_surfs[i], SV_FRAME_W, SV_FRAME_H,
                                             g_canvas.pixels, (int)SV_CANVAS_W, (int)SV_CANVAS_H);
                     }
-                    if (g_repush) g_repush();
+                    if (g_repush) rc = g_repush();
+                }
+                if (g_canvas.hdr.reserved[3]) {
+                    struct timespec ts;
+                    clock_gettime(CLOCK_MONOTONIC, &ts);
+                    uint32_t us = (uint32_t)(ts.tv_sec * 1000000ULL + ts.tv_nsec / 1000);
+                    sv_record(&cadence, &g_canvas.hdr, us, rc);
+                    if (cadence.received % 120u == 0)
+                        sv_log("epoch=%u elapsed_us=%u seen=%u skipped=%u duplicates=%u "
+                               "repush_ok=%u failed=%u max_gap_us=%u max_age_us=%u",
+                               cadence.epoch, us - cadence.start_us, cadence.received,
+                               cadence.missed, cadence.repeats, cadence.pushed,
+                               cadence.failed, cadence.max_gap_us, cadence.max_age_us);
                 }
             }
         }
-        usleep(16000); /* 60 Hz poll: keep up with the daemon's ~33 Hz canvas */
+        usleep(poll_us);
     }
     if (held && g_set_hold_ui) g_set_hold_ui(0);
     if (g_g2_full && g_set_pre_push) g_set_pre_push(NULL);

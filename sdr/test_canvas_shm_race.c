@@ -42,7 +42,7 @@ int main(void)
         for (uint32_t f = 0; f < FRAMES; f++) {
             uint32_t tag = 0xff000000u | (f & 0x00ffffffu);
             for (uint32_t i = 0; i < ODJI_CANVAS_PIXELS; i++) px[i] = tag;
-            odji_canvas_shm_publish(shm, 1u, 5805u + (f % 48u), -40, 8u, 90u, px);
+            odji_canvas_shm_publish_field(shm, 1u, 5805u + (f % 48u), -40, 8u, 90u, px, f, f*100u, 1u);
             nanosleep(&ts, NULL);
         }
         _exit(0);
@@ -57,7 +57,9 @@ int main(void)
         tries++;
         if (odji_canvas_shm_read(shm, &snap, 3) == 0) {
             uint32_t tag = snap.pixels[0];
-            int bad = 0;
+            uint32_t f = tag & 0xffffffu;
+            int bad = tag && (snap.hdr.reserved[1] != f || snap.hdr.reserved[2] != f*100u ||
+                              snap.hdr.reserved[3] != 1u || snap.hdr.freq_mhz != 5805u + f%48u);
             for (uint32_t i = 1; i < ODJI_CANVAS_PIXELS; i += 97u) {
                 if (snap.pixels[i] != tag) { bad = 1; break; }
             }

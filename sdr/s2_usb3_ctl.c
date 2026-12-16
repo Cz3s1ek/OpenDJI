@@ -934,6 +934,10 @@ int c_main(int argc, char **argv)
             rc = 1; goto out;
         }
         u32 expected = rsp.len;
+#if ODJI_RAW_STATS_TAIL
+        /* Paired streamraw bench build only. Includes the 16-byte trailer. */
+        expected += 16u;
+#endif
         u32 got = 0;
         u32 hw = 0, mode = 0, fb = 0;
         int arc = 0;

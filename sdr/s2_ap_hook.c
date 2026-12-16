@@ -130,11 +130,15 @@ typedef int      (*dev_write_fn)(void *dev, uint32_t off, const void *buf, uint3
 #endif
 
 /* The quiet window is an N3 0900 result.  Every G3 M7 image in the archive is
- * PRAK/TBIE-encrypted and decrypted only on-device, so we cannot show that
- * 0x73340000 is quiet on G3 at all; keep stock's dump destination there and let
- * m7c_range_ok refuse the D-cache switch at run time.  This is a hard override,
- * not a default: -DODJI_RING_QUIET=1 on a G3 target does nothing. */
-#if defined(TARGET_G3_1400) || defined(TARGET_G3_WM1695)
+ * PRAK/TBIE-encrypted and decrypted only on-device, so the image alone cannot
+ * show that 0x73340000 is quiet on G3 — the bench probe settled it empirically
+ * instead (quiet_window_probe.py on e3t_zv902 fw 01.00.1600, 2026-12-15: the
+ * window held across 30 samples while stock's HARQRAM0 kept moving).  G3 keeps
+ * the quiet ring only when the D-cache is compiled in, because the D-cache needs
+ * the ring inside the cacheable window anyway.  Without ODJI_M7_DCACHE the old
+ * hard override stands: stock's dump destination, and m7c_on() refuses the cache
+ * switch at run time. */
+#if defined(TARGET_G3_1400) || (defined(TARGET_G3_WM1695) && !ODJI_M7_DCACHE)
 #undef  ODJI_RING_QUIET
 #define ODJI_RING_QUIET 0
 #endif
@@ -1047,10 +1051,23 @@ static void run_iq_stream_raw(void *dev, uint32_t total_out_bytes, uint32_t ant_
     uint32_t rd_off = 0u;
     uint32_t out_sent = 0u;
     uint32_t stalls = 0u;
+#if ODJI_RAW_STATS_TAIL
+    /* Local to this run. Only matched bench builds send a stats trailer. */
+    uint32_t wait_ticks = 0, slices = 0, skips = 0;
+    uint32_t ts0 = XTASK_GET_TICK();
+    uint32_t tprev = ts0;
+#endif
 
     while (out_sent < total_out_bytes) {
+#if ODJI_RAW_STATS_TAIL
+        uint32_t t = XTASK_GET_TICK();
+#endif
         uint32_t wr = REG32(base + 0x5cu);
         if (wr < ring_base || wr >= ring_base + ring_len) {
+#if ODJI_RAW_STATS_TAIL
+            wait_ticks += t - tprev;
+            tprev = t;
+#endif
             VTASK_DELAY(1);
             if (++stalls > 500u) break;
             continue;
@@ -1058,17 +1075,27 @@ static void run_iq_stream_raw(void *dev, uint32_t total_out_bytes, uint32_t ant_
         uint32_t wr_off = (wr - ring_base) & ~63u;
         uint32_t avail = (wr_off >= rd_off) ? (wr_off - rd_off) : (ring_len - rd_off + wr_off);
         if (avail > (ring_len * 3u) / 4u) {
+#if ODJI_RAW_STATS_TAIL
+            skips++;
+#endif
             rd_off = ((wr_off + ring_len - (ring_len / 4u)) % ring_len) & ~63u;
             avail  = ring_len / 4u;
         }
         uint32_t rem = total_out_bytes - out_sent;
         uint32_t need = rem < ODJI_USB_XFER_CHUNK ? rem : ODJI_USB_XFER_CHUNK;
         if (avail < need) {
+#if ODJI_RAW_STATS_TAIL
+            wait_ticks += t - tprev;
+            tprev = t;
+#endif
             if (avail < 16384u) VTASK_DELAY(1);
             if (++stalls > 2000u) break;
             continue;
         }
         stalls = 0u;
+#if ODJI_RAW_STATS_TAIL
+        slices++;
+#endif
 
         /* Cap contiguous DMA slice at end of ring so zero-copy pointer never wraps */
         uint32_t contig = ring_len - rd_off;
@@ -1081,8 +1108,15 @@ static void run_iq_stream_raw(void *dev, uint32_t total_out_bytes, uint32_t ant_
         rd_off += chunk;
         if (rd_off >= ring_len) rd_off = 0u;
         out_sent += chunk;
+#if ODJI_RAW_STATS_TAIL
+        tprev = XTASK_GET_TICK();
+#endif
     }
-
+#if ODJI_RAW_STATS_TAIL
+    uint32_t stats[4] = { XTASK_GET_TICK() - ts0, wait_ticks, slices, skips };
+    if (out_sent == total_out_bytes)
+        (void)usb_send_all(dev, (const uint8_t *)stats, sizeof(stats));
+#endif
 stop_raw:
     REG32(L1C_RXDFE_DUMP_CTL + 0x00u) = 0u;
     REG32(base + 0x38u) = 1u;

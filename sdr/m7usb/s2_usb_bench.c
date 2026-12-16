@@ -32,6 +32,16 @@
  *
  * The device node must be writable (root) and nothing else may hold the
  * interface: stop s2_sdr_daemon first.
+ *
+ * KNOWN LIMITATION (2026-12-15, findings/sdr/m7-usb-throughput.md §12): when a
+ * run breaks out of its reap loop on a URB error *before* the hook has sent the
+ * full payload, the host stops draining and the hook is left blocked device-side
+ * in DEV_WRITE waiting for TX-pool space; the endpoint then reads rc=-71/-75 on
+ * the next open and only a full s2_ap_bringup.py recovers it.  For multi-run
+ * depth/chunk sweeps prefer `s2_usb3_ctl bench-async` / `streamraw … async`,
+ * whose async_cancel() discards outstanding URBs and which drains the payload to
+ * completion, so the hook is never left mid-write.  This tool is fine for single
+ * runs that complete the full payload.
  */
 
 typedef unsigned char      u8;
@@ -97,6 +107,9 @@ struct timespec { s64 tv_sec; s64 tv_nsec; };
 #define CMD_READ_MEM  4u
 #define CMD_BENCH_TX  6u
 #define CMD_IQ_STREAM_RAW 13u
+#define CMD_IQ_DEMOD_S8   15u
+#define ODJI_ERR_DCACHE_REFUSED 0xe0000005u
+#define ODJI_M7C_FLAG        0x02000000u  /* a3 bit 25: ask the M7 to cache the ring window */
 
 #define MAX_DEPTH     32u
 #define MAX_CHUNK     (1024u * 1024u)
@@ -175,8 +188,9 @@ struct opt {
     u32 depth;
     u32 chunk;
     u32 total;
-    u32 mode;          /* 0 bench, 1 streamraw, 2 read */
+    u32 mode;          /* 0 bench, 1 streamraw, 2 read, 3 ap8 */
     u32 ant, bw, tap;
+    u32 a3;            /* ap8: word|tap<<8|invert<<16|decim<<24|m7c<<25 */
     u32 addr;
 };
 
@@ -213,8 +227,10 @@ static u32 parse_u(const char *s)
 static u8 g_buf[MAX_DEPTH][MAX_CHUNK] __attribute__((aligned(4096)));
 static struct usbdevfs_urb g_urb[MAX_DEPTH];
 
-struct odji_req { u32 magic, cmd, a0, a1, a2, a3; };
-struct odji_rsp { u32 magic, cmd, status, len, t0, t1; };
+/* Must match the AP hook's packed structs exactly (s2_ap_hook.c).  The response
+ * header is 16 bytes; a 24-byte read would get a 16-byte short packet and fail. */
+struct __attribute__((packed)) odji_req { u32 magic, cmd, a0, a1, a2, a3; };
+struct __attribute__((packed)) odji_rsp { u32 magic, cmd, status, len; };
 
 static int send_hdr(int fd, const struct opt *o, struct odji_rsp *rsp)
 {
@@ -225,6 +241,7 @@ static int send_hdr(int fd, const struct opt *o, struct odji_rsp *rsp)
     switch (o->mode) {
     case 1:  cmd = CMD_IQ_STREAM_RAW; break;
     case 2:  cmd = CMD_READ_MEM;      break;
+    case 3:  cmd = CMD_IQ_DEMOD_S8;   break;
     default: cmd = CMD_BENCH_TX;      break;
     }
 
@@ -234,6 +251,11 @@ static int send_hdr(int fd, const struct opt *o, struct odji_rsp *rsp)
         req.a0 = o->total; req.a1 = o->ant; req.a2 = o->bw; req.a3 = o->tap;
     } else if (o->mode == 2) {
         req.a0 = o->addr;  req.a1 = o->total; req.a2 = 0; req.a3 = 0;
+    } else if (o->mode == 3) {
+        /* CMD_IQ_DEMOD_S8: a0=out bytes, a1=ant_mask, a2=bw, a3=word|tap<<8|
+         * invert<<16|decim<<24|m7c<<25.  The M7 demods the window and streams
+         * phase bytes; this is the ap8 route's command. */
+        req.a0 = o->total; req.a1 = o->ant; req.a2 = o->bw; req.a3 = o->a3;
     } else {
         /* CMD_BENCH_TX: a0 = total bytes, a1 = source address (defaults to
          * the uncached SHARERAM ring when 0). */
@@ -244,9 +266,21 @@ static int send_hdr(int fd, const struct opt *o, struct odji_rsp *rsp)
     bt._pad = 0; bt.data = &req;
     if (sys_ioctl(fd, USBDEVFS_BULK, &bt) != (s64)sizeof(req)) return -1;
 
-    bt.ep = EP_IN; bt.len = sizeof(*rsp); bt.timeout = 5000;
-    bt.data = rsp;
-    if (sys_ioctl(fd, USBDEVFS_BULK, &bt) != (s64)sizeof(*rsp)) return -1;
+    /* Read the 16-byte response header, looping over short reads (the bulk
+     * stream can deliver it in pieces); matches the daemon's bulk_read_exact. */
+    {
+        u32 got = 0;
+        while (got < (u32)sizeof(*rsp)) {
+            u32 rem = (u32)sizeof(*rsp) - got;
+            s64 n;
+            bt.ep = EP_IN; bt.len = rem; bt.timeout = 5000;
+            bt._pad = 0; bt.data = (u8 *)rsp + got;
+            n = sys_ioctl(fd, USBDEVFS_BULK, &bt);
+            if (n < 0) return -1;
+            if (n == 0) continue;
+            got += (u32)n;
+        }
+    }
     if (rsp->magic != ODJI_MAGIC || rsp->cmd != cmd) return -1;
     return 0;
 }
@@ -260,6 +294,7 @@ int c_main(int argc, char **argv)
 
     o.dev = NULL; o.depth = 1; o.chunk = 65536u; o.total = 0x800000u;
     o.mode = 0; o.ant = 0x04u; o.bw = 0; o.tap = 1; o.addr = 0x731d8000u;
+    o.a3 = ODJI_M7C_FLAG; /* ap8 default: D-cache window on, post-filter tap, word 0 */
 
     for (i = 1; i < (u32)argc; i++) {
         if (streq(argv[i], "--dev") && i + 1 < (u32)argc)        o.dev = argv[++i];
@@ -269,13 +304,16 @@ int c_main(int argc, char **argv)
         else if (streq(argv[i], "--ant") && i + 1 < (u32)argc)    o.ant = parse_u(argv[++i]);
         else if (streq(argv[i], "--bw") && i + 1 < (u32)argc)     o.bw = parse_u(argv[++i]);
         else if (streq(argv[i], "--tap") && i + 1 < (u32)argc)    o.tap = parse_u(argv[++i]);
+        else if (streq(argv[i], "--a3") && i + 1 < (u32)argc)     o.a3 = parse_u(argv[++i]);
         else if (streq(argv[i], "--addr") && i + 1 < (u32)argc)   o.addr = parse_u(argv[++i]);
         else if (streq(argv[i], "--mode") && i + 1 < (u32)argc) {
             const char *m = argv[++i];
-            o.mode = streq(m, "streamraw") ? 1u : streq(m, "read") ? 2u : 0u;
+            o.mode = streq(m, "streamraw") ? 1u : streq(m, "read") ? 2u
+                   : streq(m, "ap8") ? 3u : 0u;
         } else {
-            die("usage: s2_usb_bench --dev PATH [--mode bench|streamraw|read]\n"
-                "                    [--depth N] [--chunk BYTES] [--bytes N]");
+            die("usage: s2_usb_bench --dev PATH [--mode bench|streamraw|read|ap8]\n"
+                "                    [--depth N] [--chunk BYTES] [--bytes N]\n"
+                "                    [--ant M] [--bw N] [--tap N] [--a3 WORD] [--addr A]\n");
         }
     }
     if (!o.dev) die("--dev /dev/bus/usb/BBB/DDD is required");
@@ -296,6 +334,18 @@ int c_main(int argc, char **argv)
     }
 
     if (send_hdr(fd, &o, &rsp) != 0) die("command failed (hook not armed?)");
+
+    /* ap8 D-cache window: if this unit refuses the cached ring window (its quiet
+     * window is not cacheable here), drop the m7c bit and retry once uncached,
+     * exactly like the daemon, so a bench number is never attributed to the wrong
+     * data path. */
+    if (o.mode == 3u && rsp.status == ODJI_ERR_DCACHE_REFUSED &&
+        (o.a3 & ODJI_M7C_FLAG) != 0u) {
+        out_str("[ap8] dcache refused, retrying uncached\n");
+        o.a3 &= ~ODJI_M7C_FLAG;
+        if (send_hdr(fd, &o, &rsp) != 0) die("ap8 retry failed");
+    }
+    if (rsp.len == 0u) die("AP returned zero-length payload (hook error?)");
 
     {
         u32 expected = rsp.len ? rsp.len : o.total;
@@ -349,7 +399,8 @@ int c_main(int argc, char **argv)
             u64 dt = now_us() - t0;
             u64 mbs100 = (u64)got * 100000000ull / (1048576ull * (dt ? dt : 1));
             out_str("mode=");
-            out_str(o.mode == 1 ? "streamraw" : o.mode == 2 ? "read" : "bench");
+            out_str(o.mode == 1 ? "streamraw" : o.mode == 2 ? "read"
+                  : o.mode == 3 ? "ap8" : "bench");
             out_str(" depth="); out_u64(o.depth);
             out_str(" chunk="); out_u64(o.chunk);
             out_str(" bytes="); out_u64(got);
@@ -359,6 +410,14 @@ int c_main(int argc, char **argv)
             out_str(" MB/s\n");
         }
     }
+
+    /* Teardown: discard any URB still outstanding so the host side is clean for
+     * the next opener (matches s2_usb3_ctl's async_cancel).  DISCARDURB on an
+     * already-completed URB is a harmless no-op.  NOTE: this clears the *host*
+     * queue only; if the run broke early the hook can still be blocked device-side
+     * in DEV_WRITE (see the KNOWN LIMITATION above), which needs a bringup. */
+    for (i = 0; i < o.depth; i++)
+        sys_ioctl(fd, USBDEVFS_DISCARDURB, &g_urb[i]);
 
     {
         u32 iface = IFACE_BULK10;

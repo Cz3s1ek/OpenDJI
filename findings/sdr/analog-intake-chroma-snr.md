@@ -1,6 +1,13 @@
 # Analog intake, SNR sweep and progressive chroma
 
-**Scope:** the host-side analog intake contract, the first published
+**Integration note, 16 December.** Sections 17–18 record experiments on
+the contributor's G3 branch. The integrated [N3 decoder](n3-bench.md)
+uses 16 KiB slices, explicit AP8 restarts and one shared-memory publish
+site. Only HOST16 snapshots use the time-based gap estimate, bounded to
+250 ms. The current luma reference spans several lines. Cache experiments
+are disabled by default and G3 1400 remains excluded.
+
+**Original scope:** the host-side analog intake contract, the first published
 SNR-degradation curve for the FM-CVBS decoder, and the progressive chroma stage
 that replaces the old all-or-nothing colour gate. All numbers are host-measured
 with the synthetic FM-IQ generator in `sdr/test_fm_cvbs.c`; no hardware is needed
@@ -16,8 +23,8 @@ signal is discontinuous, and may feed arbitrary-length chunks.
 | Item | Contract |
 |---|---|
 | Window (one-shot capture) | `analog_iq_bytes()` = `0x1e0000` (N3, 16 ms @ 15.36 MSPS) or `0x000f0000` (G3, 8 ms). Windows are separated by a daemon sleep, so they are **not** contiguous. |
-| Gap | `fm_cvbs_reset_line()` is called on a real discontinuity (new window, tune, antenna, standard, route). Lines decoded before the first V-sync are staged and placed backwards from that V-sync; an overflow is discarded, never guessed. A window that ends before a V-sync loses its staged tail. |
-| Continuous intake | `fm_cvbs_push_i16/i8/phase_i8(d, data, n, seq)` accepts arbitrary `n`. `seq` must increase by one for contiguous data; any other value, or `seq_valid == 0`, calls `fm_cvbs_reset_line()`. The streaming routes (`ap8`, `host8`) use this; the one-shot `host16` keeps the explicit reset. |
+| Gap | The `host16` route estimates the inter-window gap from the wall-clock interval between two consecutive captures minus the previous window's own length, passes it via `fm_cvbs_set_gap()`, and feeds with `fm_cvbs_push_i16()` (no-skip intake, §17.1). `fm_cvbs_gap()` keeps `cur_line`/`field_parity` when the demod is locked (`seq_valid`, a V-sync seen, row placed); before lock, after a tune/antenna/standard/route change, or when the estimate is non-positive it falls back to `fm_cvbs_reset_line()`. Lines decoded before the first V-sync are staged and placed backwards from that V-sync; an overflow is discarded, never guessed. |
+| Continuous intake | `fm_cvbs_push_i16/i8/phase_i8(d, data, n, seq)` accepts arbitrary `n`. `seq` must increase by one for contiguous data; any other value, or `seq_valid == 0`, calls `fm_cvbs_reset_line()`. A pending `fm_cvbs_set_gap(n > 0)` counts as a discontinuity on its own. The streaming routes (`ap8`, `host8`) use this; the one-shot `host16` uses the gap-estimated no-skip path (§17.1). |
 | Sample counters | `hsync_count`, `vsync_count`, `frames_completed`, `lines_last_field`, `field_len_hint`. The daemon's `frames` counts **published canvases**, not decoded fields. |
 | Telemetry | `est_snr_db` is the smoothed burst-power / back-porch-noise ratio (a control signal, **not** the RF SNR). `chroma_stage` is 0 full, 1 half (2-line), 2 quarter (4-line), 3 mono. |
 
@@ -631,8 +638,375 @@ Three things came out of it:
    half-line units (625 per frame) or a V-sync re-anchor whenever one is in the
    window.
 
-**Status:** the API is landed but **not enabled** — the daemon passes no gap, so
-`fm_cvbs_gap()` falls through to the existing reset and device behaviour is
-unchanged. TEST20 is informational (it prints, it does not fail CI). The next
-step is the half-line/parity model, validated against a harness whose metric is
-fixed first.
+**Status:** superseded by §17.1 — the API is now enabled on the `host16` route.
+TEST20 is informational (it prints, it does not fail CI).
+
+### 17.1 No-skip intake enabled on `host16`, live-verified on G3 (2026-12-15)
+
+The daemon's `host16` intake no longer calls `fm_cvbs_reset_line()` before every
+window. It estimates the gap from the wall-clock interval between two consecutive
+captures minus the previous window's own length (the freeze/readout offsets cancel
+between neighbouring windows), passes it via `fm_cvbs_set_gap()`, and feeds with
+`fm_cvbs_push_i16()` on a monotonic sequence. `fm_cvbs_gap()` then advances
+`cur_line`/`field_parity` by the true elapsed time, so lines decoded after the gap
+land on their real rows instead of being placed backwards from the next V-sync.
+Before lock, after a tune/antenna/standard/route change, or when the estimate is
+non-positive, `fm_cvbs_gap()` falls back to the reset path by itself.
+
+Observed on Goggles 3 (`e3t_zv902`, fw `01.00.1600` / build `38460`), NTSC VTX at
+`5658 MHz` (raceband R1), `set-gain 20`, route `host16`, window `0xf0000` (8 ms),
+shm canvas; the radio die carried the volatile L1C2 P1+P3-style patch
+(`0x7302af1e`/`0x7302af24` → `0xff`, §POC 1.4) in **both** arms of the comparison,
+so the delta is the intake path alone:
+
+| Item | Reset-per-window (before) | No-skip (after) |
+|---|---|---|
+| Operator visual verdict | rolled / noisy | **clearly better** (less rolling, fewer re-lock artifacts) |
+| Capture windows/s | ~11 | ~11.5 |
+| Fields completed/s | ~3–4 | ~4.5 |
+| `line_avg_x100` vs nominal | ~96385 / 97600 | ~96385 / 97600 (VTX ~1.3 % fast, unchanged) |
+| `cvbs` lock | stable | flaps 0↔1 between windows; `video_sticky` holds the last video frame, so the canvas does not flash |
+
+Two things this run settles and one it does not:
+
+1. **The §17 point-3 half-line obstacle did not block the live path.** NTSC
+   re-anchors at every V-sync, and the carried `field_parity` is re-measured from
+   the V-sync sub-line phase (`fm_cvbs_demod.c`, V-sync handler), so the drift
+   TEST20 predicted stays bounded between V-syncs.
+2. **The field-completion rate is gated by the windowed feed, not the demod.**
+   `frames_completed` still increments on a real V-sync pulse inside a capture
+   window (or a flywheel wrap), so ~4.5 fields/s at ~11.5 windows/s is the
+   windowed-feed ceiling; the gain is row placement, not rate. A continuous feed
+   (DMA kept running, drained asynchronously) is the remaining lever for rate.
+3. **Not addressed:** the ~1.3 % VTX rate mismatch. `line_avg_x100` is measured
+   but still not fed back into the line timing; feeding it back (the measured-edge
+   timing analogue) is the follow-up that would also shrink the between-V-sync
+   drift.
+
+### 17.2 Measured-edge timing feedback, live-verified on G3 (2026-12-15)
+
+The §17.1 point-3 follow-up. `fm_cvbs_demod.c` now feeds the measured H-sync
+interval back into line timing. A helper `fm_eff_line_samples()` returns
+`line_avg_x100 / 100` when a measurement exists and lies within 0.8–1.25× of the
+nominal rate, and the nominal rate otherwise — so the change is a no-op until the
+signal has been measured. It replaces `nom_line_samples` at the three places that
+turn a sample count into a line number across a capture gap: the `fm_cvbs_gap()`
+row prediction, the post-gap `skip_line` re-identification, and the flywheel
+line-length subtraction. `fm_cvbs_gap()` additionally scales the field-wrap period
+by (measured / nominal), so the parity flip and the row clamp land on the true
+field boundary; without that the wrap runs ~3.6 lines late on this fast VTX and
+the two halves of the gap path disagree.
+
+Observed on Goggles 3 (`e3t_zv902`, fw `01.00.1600` / build `38460`), NTSC VTX at
+`5658 MHz` (raceband R1), `set-gain 20`, route `host16`, window `0xf0000` (8 ms),
+shm canvas; the radio die carried the volatile L1C2 patch (§POC 1.4) in both arms
+of the comparison, so the delta is the timing feedback alone:
+
+| Item | No-skip only | No-skip + measured edges |
+|---|---|---|
+| Operator visual verdict | clearly better, still rolls/flickers | **slightly better** (less roll) |
+| `line_avg_x100` vs nominal | ~96539 / 97620 | ~96539 / 97620 (VTX ~1.1 % fast) |
+| Fields completed/s | ~4.5 | ~3.9 (within run-to-run variance) |
+
+The first attempt at this read as "worse", but that run was confounded: the
+deployed binary carried the measured-edge edits on the *old* reset-per-window
+intake, where the `fm_cvbs_gap()` half is dead code, so it effectively compared
+"measured edges + reset intake" against "no-skip + nominal". Re-run on the no-skip
+intake it is a modest improvement — which is about what row placement alone can
+give.
+
+Two things this settles and one it does not:
+
+1. **The rate mismatch is now fed back** and the between-V-sync drift shrinks with
+   it. The roll is reduced, not removed.
+2. **Row placement was not the dominant bottleneck.** The picture still rolls and
+   flickers because the windowed feed caps the field rate (§17.1 point 2) and a
+   per-field mean cannot track per-line crystal jitter. A continuous-drain decoder
+   that measures every edge is flawless on the same VTX, not because it assumes a
+   better line rate.
+3. **Not addressed:** rate and flicker. The remaining lever is a continuous feed
+   (DMA kept running, drained asynchronously — the `host16raw`/ap8 route or an
+   on-die demod), the rate ceiling §17.1 point 2 already identified.
+
+### 17.3 Continuous feed live: per-field publish, the G3 D-cache, and what is left (2026-12-15)
+
+Three changes stacked on §17.2, all live-verified on Goggles 3 (`e3t_zv902`, fw
+`01.00.1600` / build `38460`), NTSC VTX at `5658 MHz` (raceband R1), `set-gain
+20`, route `ap8` (continuous 1.5 MB window, ~102 ms of phase), shm canvas.
+
+**Per-field canvas publish in the G3 experiment (`6a264d4`).** The ap8 loop used to publish the shm
+canvas once per `DEMOD_S8` command, i.e. ~1.6/s regardless of how many fields the
+command completed. `draw_video_frame()` is now factored out of `render_canvas()`
+and `publish_video_field()` publishes each completed field inside
+`process_phase_frame()`, with the ap8 push chunked at 0x40000. Canvas publish rate
+went 1.6/s → 10.2–11.5/s, tracking the field rate. Operator verdict: "way smoother,
+still stuttering every ~1 s".
+
+**G3 D-cache unblocked (`bdfc659`).** The quiet-window question for G3 was open
+because the G3 M7 images in the archive are PRAK/TBIE-encrypted and decrypted
+only on-device. `quiet_window_probe.py` settled it empirically instead: on this
+unit the 0x73340000..0x733bffff window held across 30 samples while stock's
+HARQRAM0 I/Q blocks kept moving 13.3 MB (positive control) — CONFIRMED. With that,
+`m7c_range_ok` accepts G3_1400/G3_1600 for the window, the G3 ring-quiet override
+applies only when the D-cache is compiled out, and the daemon requests the D-cache
+bit by default with a refusal fallback (status `0xe0000005` → clear the bit, retry
+once uncached). The refusal path was not exercised live: this unit accepts the bit.
+
+Measured effect of the D-cache itself, manual `demods8` with the daemon stopped:
+uncached 4.30 MB/s vs cached 4.73–4.85 MB/s — about **+10 %**, not the 1.9× the
+line-fill argument suggested. The field-rate ceiling (~10–11 fields/s) is
+unchanged. The large win in the live stack is the publish rate, not the cache.
+
+**Full-stack live verdict:** "slightly better, the video image and the drone UI
+is much more recognizable, but the video still stops for a second and then
+continues." Fields ~10.6–11.6/s, canvas 11.5/s, `cvbs=1`, `loop_ms` 452–708.
+
+**Video analysis** (12.1 s 1080p HEVC recording, frame-diff curve): two distinct
+defects remain.
+
+1. **0.45 s burst+freeze cadence.** Content changes in bursts every 0.43–0.47 s
+   — exactly `loop_ms` — each burst ~5 frames (~0.17 s) of real video, then ~0.28 s
+   of a held frame. This is the windowed ap8 architecture: each loop delivers ~98 ms
+   of signal (~5–6 fields), publishes them in one burst, then blocks ~280 ms on the
+   next `DEMOD_S8`.
+2. **Dead gaps.** Two stretches (1.9 s and 4.8 s) where nothing changes at all:
+   the demod completes **zero fields** (no new vsync), so there is nothing to
+   publish. The held frames are valid video, so the demod had locked and then
+   stopped producing fields. Cause unidentified: signal loss vs demod wedge vs
+   command stall. Instrumenting per-loop `fields_completed` delta + command
+   duration is the cheap next step; not done in this session.
+
+**Not observed on this build:** the hook wedging with signal present. The first
+D-cache deploy wedged the hook (all commands incl. PING `bulk OUT rc=-110`; radio
+die still enumerated) **with the VTX off**; a full bringup recovered it and with
+signal the stack ran stable ~40 s. Cause unknown.
+
+### 17.4 Clarity: luma clamps fix the blow-out, banding remains (2026-12-15)
+
+A 12.1 s recording of the shm canvas (Goggles 3, ap8, NTSC VTX 5658) showed the
+picture blown out: 58-70 % of display pixels at >=250, 0 % black, saturation
+0.025-0.076 despite a "CLR" lock, with the scene detail surviving only as dense
+speckle bands torn into ~6 horizontal strips separated by white gaps. A Star Trek
+Klingon Bird-of-Prey model in front of the camera acted as the test chart: its
+hull plating resolves fine, so RF/demod bandwidth is not the bottleneck; the loss
+is placement (tearing), level (blow-out) and chroma (fragmented).
+
+The following describes the historical experiment at `d0bec4d`. The current AP8 code omits the wall-clock estimator because its units were inconsistent and processing stalls can look like missing samples.
+
+1. **ap8 gap carry.** Each `CMD_IQ_DEMOD_S8` restarts DMA, so the phase stream has
+   a wall-clock gap between windows that the demod read as contiguous and
+   re-placed every line from. `process_phase_frame()` now estimates the missing
+   samples from the interval between consecutive calls minus the previous window
+   length (host16 no-skip model) and feeds `fm_cvbs_set_gap()` before the chunked
+   push.
+2. **Luma clamps.** (a) Envelope-collapse floor: on a dark scene the 450 kHz sync
+   LPF never reaches true white, `white_level` under-tracks, `glob_span`
+   collapses and `comp=(raw-blank)/video_span` inflates, blowing the scene to
+   white; floor `glob_span` at 3.5x the per-line sync height when it reads below
+   2.8x it. (b) Black-level clamp: a misdetected back-porch window picks up sync
+   tip or picture; clamp `blank_avg` to the nominal 0.286-of-envelope blanking
+   band +/- margin. The 3.5x floor initially failed host TEST21 (click case,
+   d32r2 1.07 dB below atan2); loosening the trigger to 2.8x restored ALL PASS.
+
+Live effect on the canvas framebuffer (pulled from shm): clipped-white 58-70 % ->
+**3.4 %**, black 0 % -> **29.7 %**, saturation 0.03 -> **0.23** (colour returns).
+Operator verdict "slightly better". The horizontal banding persists: ~2-3
+uniform-black rows per field are still unplaced (`fill_black`), i.e. within-window
+DMA skips / line placement, which the inter-loop gap carry does not address. That
+is the remaining clarity lever.
+
+### 17.5 Per-line horizontal origin lock (2026-12-15)
+
+After §17.4 the operator still saw each line staggered horizontally by 1-2 px.
+The per-line horizontal origin is the detected H-sync falling edge, whose sample
+position jitters +-1-2 samples with noise/slope. `bf14828` corrects each line's
+origin by the negative of its spacing error (gap minus the measured/nominal line
+length) — mean-zero, so it removes the stagger without a ramp-lag bias. (A 1-pole
+filter on the absolute edge position lagged the ramp and stuck at its clamp,
+failing host TEST3 at 19.56 dB; the spacing-error form passes at 23.80 dB.)
+
+Live on Goggles 3 (ap8, NTSC VTX 5658): operator verdict "reduced" on the stagger;
+within-band adjacent-row alignment now mostly 0/+-1 px. The horizontal banding
+(unplaced rows, §17.4) is a separate defect and remains.
+
+### 17.6 The banding was V-blank mis-detection, not unplaced rows (2026-12-15)
+
+§17.4 attributed the remaining horizontal banding to ~2-3 uniform-black unplaced
+rows per field (within-window DMA skips).  Per-field instrumentation added to
+locate them (`black_rows`/`black_bands`/`black_y` from an exact 0xff000000 scan
+of the output framebuffer at field end, plus `black_short` for short unplaced
+lines and `vbi_last`/`vbi_ratio` for the V-blank rows and their sync-to-blanking
+ratio) refuted that: `black_short=0` on every sample — there were no unplaced
+rows at all.  The black rows were V-blanked rows (`black_rows ≈ vbi_last`), and
+they were scattered through the field (13-19 bands, y=0-239), not a contiguous
+block at the field top where the vertical interval lives.
+
+The ratio measurement explained it: the mis-detected rows sat at 20-40 % of the
+sync-to-blanking range.  Picture, even a very dark scene, sits at or above
+blanking level (ratio ~100); only a genuine V-blank/equalising pulse reaches the
+sync tip (ratio ~0).  The old trigger (0.4 of the range) therefore mis-fired on
+dark active picture and drew it as harsh uniform-black bands.  Tightening the
+trigger to 0.15 (`VBI_SYNC_FRAC`, `33ce52f`) collapses the mis-fire band from
+0-39 % to 0-14 % and fully-black rows per field from ~23 to ~16, while genuine
+V-blank rows are still detected (`vbi_last` unchanged).  Host suites pass.
+
+The residual ~16 scattered black rows are genuine sync-tip-level V-blank pulses
+landing mid-field; that is a field-timing/placement question, separate from the
+mis-detection fixed here.  The operator also reports the feed now locks and
+decodes structured content "sometimes" — the remaining intermittency is on the
+signal/lock side, not the level/placement side addressed in §17.4-17.6.
+
+### 17.7 Re-acquire after lock loss, rebuild long gaps, and the RF-margin floor (2026-12-15)
+
+Two further defects were observed on the G3 (ap8, NTSC VTX, R1 5658) after §17.6,
+both fixed and live-verified, and a floor was identified that is not a demod bug.
+
+**Lock loss that never re-acquired (`4119e44`).**  After a few seconds of clean
+video the demod dropped H-sync (`hsync=0`, `cvbs=0`, `video_live=0`) and stayed
+there until a daemon restart — the "picture stops, then the goggles show
+*interference* / *connecting to DJI air unit*" cycle the operator reported.  The
+goggles messages are a symptom, not the cause: the goggles' own radio loses the
+analog lock and falls back to hunting a digital air unit.  On-device the cause was
+the slice-threshold envelope: `sync_level` tracks down fast (0.03) and
+`white_level` down slow, so during a lock-loss gap `sync_level` sinks below the
+real sync tip and the slice threshold can never re-converge, leaving the demod
+free-running stuck.  A sustained-unlock reset (after ~0.5 s out of sync, re-run
+the min/max envelope capture via `level_init=0`) re-converges the trackers; it is
+gated on `ever_locked` so boot convergence is not disturbed (an ungated version
+reset every 0.5 s at boot and never locked at all).  Live: lock now holds
+`hsync=100 / cvbs=1 / video_live=1` for 24 s+ instead of sticking.  Host suites
+pass.
+
+**Wide mid-field black bars (`3c09ca7`).**  With lock holding, the canvas still
+showed wide contiguous black bands (fb y 88-96, 107-122, 186-213 — 9/16/28 rows)
+that moved between fields.  They were unwritten line ranges: the hook's lap-skips
+drop contiguous sample chunks, so the demod misses contiguous lines, and the runs
+were too long for `interpolate_missing` (limit 4), so they held the previous
+field's pixels and cascaded to black when the gap persisted.  Raising the
+smoothing limit to 40 blends mid-field gaps from their two neighbours.  Live:
+per-field `black_rows` 40 -> 5, the wide bars disappear, the picture is far more
+continuous and colour partly returns.  Host suites pass.
+
+**The remaining floor is RF link margin, not the demod.**  After both fixes the
+operator still reported residual V/H sync trouble.  Measuring the rendered canvas
+(content rows only, best adjacent-row x-shift) shows H-sync is now mostly stable —
+the shift histogram is dominated by 0 (50/87 rows) with only small ±1-2 jitter —
+and the V-sync threshold (13.5 us) and field placement are structurally correct.
+What moves is the radio: `signal_db` swings -68 to -76 (8 dB) and `snr_db` swings
+0 to 13 to 0 between one-second samples, with `black_rows` tracking it (38-62
+when SNR is low, recovering when it climbs).  `stall=0` throughout, so it is not a
+hook/DMA stall.  At 0-13 dB SNR the FM discriminator clicks, the sync edges jitter,
+and the picture degrades and recovers with the link.  This is a link-margin floor:
+the demod is doing as well as the SNR allows.  The next lever is the RF path
+(VTX placement / channel / power), not further demod change.
+
+---
+
+## 18. The ap8 path cannot be made realtime, and the limit is architectural (2026-12-15)
+
+> **Status:** ⚠️ synthesis. The ap8 ceiling (§18.2–§18.3) is bench-measured on G3
+> (§15, §15.1, §17.3) and re-confirmed 2026-12-15: `demods8` returns 4.3 MB/s uncached
+> / 4.4 MB/s with the D-cache window, ~6× below the USB wall (§18.4 bench status). The
+> host-route depth sweep that §18.4 points to is now done
+> ([m7-usb-throughput §12](m7-usb-throughput.md)): depth ≥ 8 reaches the stock-pool
+> ceiling, so depth-N is a host-route lever, not an ap8 lever, exactly as this section
+> argues. The USB depth observation (§18.5) remains a firmware read of the unit's own
+> on-device reader, not a bench sweep.
+
+An implicit question has run through the whole ap8 workstream: *can ap8 ever be a
+realtime, low-latency image?* This section answers **no**, and shows the reason is
+structural, not a tuning deficit that more effort would close.
+
+### 18.1 ap8 puts the M7 between the radio and the display
+
+The ap8 data path is:
+
+```
+DFE → SHARERAM ring → [M7: uncached per-sample reads + serial FM demod] → phase bytes → USB → E3T baseband → canvas
+```
+
+The M7 is the slowest element in the chain. Upstream (DFE, ring) and downstream
+(E3T baseband, canvas publish) are all faster. Every ap8 variant measured in §15
+keeps this shape; the six variants only change the M7's inner loop, never the path.
+
+### 18.2 The measured ceiling is ~3× below realtime
+
+§15 measured the stock ap8 loop at **2.8–3.0 MB/s** of phase bytes, `loop_ms`
+523–544, `cpu_usb` 74–88 %. §15.1 then replaced the discriminator with a cost stub
+(no multiplies, no division, no LUT) and measured **4.3–4.9 MB/s** — removing *all*
+per-sample arithmetic buys only ~1.4×. The uncached ring read plus loop overhead
+caps the path at ~5 MB/s. Realtime phase at 15.36 MSPS is **15.36 MB/s**, so the
+path sits ~3× short of realtime even with the demod free. §15.1's conclusion stands:
+*realtime on the M7 path is out of reach by micro-optimisation; it needs a different
+data path.*
+
+### 18.3 The windowed capture adds a burst-and-freeze cadence on top
+
+§17.3 measured the consequence of the M7 reading *windows* instead of a continuous
+stream: each `CMD_IQ_DEMOD_S8` loop delivers ~98 ms of signal, publishes ~5 fields
+in one burst, then blocks ~280 ms on the next command — a 0.45 s burst-and-freeze
+cadence, with dead gaps of 1.9 s and 4.8 s where the demod completed zero fields.
+A low-latency image needs a continuous feed; ap8's feed is gapped by construction,
+because the M7 cannot drain the ring faster than ~5 MB/s.
+
+### 18.4 USB depth is not ap8's constraint, so depth-N cannot lift its ceiling
+
+The single-transfer wall on the AP bulk pipe (`usb0bulk10`) is **25.5–27.5 MB/s**
+([m7-usb-throughput](m7-usb-throughput.md)). ap8's `in_mbps` (2.8) is ~9× *below*
+that wall: the USB pipe is not ap8's limit. The limit is the M7's ring read and
+serial demod, which sit **upstream** of USB.
+
+USB depth-N pipelining — keeping several transfers in flight to overlap the ~2.3 ms
+per-transfer cost — addresses USB transfer *latency*. It cannot lift a ceiling that
+is set upstream of USB. Depth-N might trim ap8's USB overhead marginally, but it
+cannot move the ~5 MB/s M7 ceiling, so it cannot make ap8 realtime. **This is why
+the depth-N work (§18.5, and the host-route track) is a host-route lever, not an
+ap8 lever.** The ap8 depth sweep (run the ap8 route at depth 1/2/4/8) is the cheap
+falsification test: if ap8 throughput rises with depth, this section is wrong; if
+flat, it confirms the ceiling is upstream of USB.
+
+> **Bench status (2026-12-15, updated):** the "blocked on a VTX / ~14 KiB per call"
+> note was a `s2_usb_bench` artifact — that tool wedges the endpoint every run (it
+> breaks out of its REAPURB loop without discarding outstanding URBs). Re-run through
+> `s2_usb3_ctl`'s async path the picture is clean
+> ([m7-usb-throughput §12](m7-usb-throughput.md)):
+> **host route** — pure USB hits the ~27–30 MB/s stock-pool ceiling at depth ≥ 8, and
+> the live host16raw route rises 16.5 → 23.8 MB/s over depth 1→32, so depth-N *is* a
+> host-route lever as claimed; **ap8** — `demods8` is synchronous-only (no depth path
+> exists) and measures **4.3 MB/s uncached / 4.4 MB/s with the D-cache window**, ~6×
+> below the USB wall. That confirms this section's premise directly: ap8's ceiling is
+> set upstream of USB by the M7 demod, and no depth or pool change lifts it. The ap8
+> depth-1/2/4/8 sweep as written is not runnable (the route has no depth knob); the
+> flat ~4.4 MB/s across cached/uncached is the equivalent evidence.
+
+### 18.5 Firmware observation: the on-device reader holds realtime over the same pipe
+
+Reading the unit's own on-device analog-reader firmware shows a different transfer
+discipline. The reader keeps **32 × 64 KiB USB transfers in flight** — a 32-deep
+pipeline that resubmits each slot the moment it is reaped — and holds
+**~32.768 MB/s**, *above* the single-transfer wall. Two conclusions follow:
+
+- The 25.5–27.5 MB/s wall is **depth-1 transfer discipline, not link capacity**.
+  The link enumerates at `5000M` (SuperSpeed); a deep pipeline drives it well past
+  the depth-1 number. This confirms hypothesis (A2) of
+  [m7-usb-throughput](m7-usb-throughput.md) and its loophole #2.
+- A deep pipeline sustains a **continuous realtime feed** over this pipe.
+
+The on-device reader takes I/Q **straight from the radio die** — no M7 demod in the
+path. That is the structural difference from ap8, and it is what lets it be realtime.
+(The URB depth/size are firmware observations; the ap8 ceiling in §18.2 is the
+bench-measured number. The two are not in tension: different data paths.)
+
+### 18.6 Conclusion: low latency means taking the M7 out of the data path
+
+ap8's ceiling is the M7 in the data path. It is not closable by USB tuning (§18.4)
+or by M7 micro-optimisation (§15.1, ~1.4× headroom). The low-latency path is a
+**host route**: I/Q streams straight to the E3T over USB, and the E3T demodulates
+**in parallel** — it is not bound by the M7's serial per-sample loop. The enabler is
+the same depth-N USB pipeline observed in §18.5, which breaks the single-transfer
+wall for the host route's payload; `host16raw` (61.44 MB/s) is the route that is
+USB-bound *at* the wall, so depth-N is exactly its lever.
+
+ap8 remains the "M7 does the work" path: useful for offloading the E3T, but it will
+not be a realtime, low-latency image at any tuning. The clarity work (§17.4–§17.7)
+improves ap8's picture *within* that ceiling; it does not raise the ceiling.

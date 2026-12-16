@@ -69,9 +69,11 @@ Rendered directly by `s2_sdr_daemon` on the N3 E3T CPU from live `RXDFE2/3` I/Q 
 The canvas is **sticky**: once the FM-CVBS demod produces a field, the daemon
 keeps publishing the analog video canvas (last frame, `HOLD` in the HUD during
 a transient unlock) instead of flashing back to the spectrum/meters canvas.
-Channel/search/digital changes reset the state.  The canvas floor is 16 ms and
-`mod_sdr_view` polls at 60 Hz, so the analog stream is not throttled to 20/33 Hz
-and the viewer does not alternate between meters and video.
+Search and digital changes reset the state. Retuning keeps the last
+picture until lock or timeout. File output retains its 16 ms floor.
+Shared AP8 video publishes at field completion. The viewer can poll
+the sequence every 2 ms and skips unchanged pixels. See [field IDs,
+repair counters and presentation limits](n3-bench.md).
 
 ---
 

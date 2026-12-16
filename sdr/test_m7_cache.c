@@ -390,8 +390,10 @@ static void t4_target_gate(void)
           "a window starting one 256 KiB below the quiet base must be refused");
     CHECK(m7c_range_ok(M7C_TARGET_G3_1400, QUIET_BASE, QUIET_LEN) == M7C_ERR_RANGE,
           "G3 1400 must be refused (no plaintext image, no evidence)");
-    CHECK(m7c_range_ok(M7C_TARGET_G3_1600, QUIET_BASE, QUIET_LEN) == M7C_ERR_RANGE,
-          "G3 1600 must be refused (third-party unit, not our firmware)");
+    CHECK(m7c_range_ok(M7C_TARGET_G3_1600, QUIET_BASE, QUIET_LEN) == M7C_OK,
+          "G3 1600 measured window rejected");
+    CHECK(m7c_range_ok(M7C_TARGET_G3_1600, RING_BASE, RING_LEN) == M7C_ERR_RANGE,
+          "G3 stock ring must stay outside the optional cache window");
 
     /* the exact plan for the only window we allow: 1 MiB region, sub-regions 0,1,6,7 off */
     CHECK(m7c_plan(QUIET_BASE, QUIET_LEN, &rb, &rl, &srd) == M7C_OK, "plan failed");

@@ -1,5 +1,19 @@
 # POC Backlog — Prioritized Experiment List
 
+### N3 video priorities after the 16 December integration
+
+1. **N3-01H.** Explain three missing fields at synthetic DMA boundaries.
+   Keep the unknown-gap control and require evidence of source continuity
+   before carrying phase. Compare actual, repaired and held row counts.
+2. **N3-02.** Validate simultaneous, independently responsive lanes before
+   comparing single, dual and four-way reception on the same samples.
+3. **Panel acceptance.** Measure unique presented fields, repeats and
+   latency with moving video. [Replay results](n3-bench.md) and [source
+   evidence](n3-analog-cadence.md) describe separate stages.
+
+The [G3 scheduling test](analog-receive-cycle.md) found no visual gain.
+Keep that experiment separate from the receiver defaults.
+
 **Purpose:** the standing experiment queue for the Sparrow2 radio work. Scope decision
 (2026-12-10): transmit experiments are in scope; the earlier RX-only framing is retired.
 The bench rule of thumb stays an engineering practice, not a policy: lowest power first,

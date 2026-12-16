@@ -17,6 +17,18 @@
 #include "fm_cvbs_demod.h"
 #include "analog_routes.h"
 
+static int streq_ci(const char *a, const char *b)
+{
+    while (*a && *b) {
+        char ca = *a, cb = *b;
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return 0;
+        a++; b++;
+    }
+    return *a == *b;
+}
+
 static uint8_t *read_file(const char *path, size_t *out_len)
 {
     FILE *f = fopen(path, "rb");
@@ -79,6 +91,15 @@ int main(int argc, char **argv)
     {
         const char *dm = getenv("ODJI_DISC");
         if (dm && dm[0] == '1') fm_cvbs_set_disc_mode(&d, 1);
+    }
+    /* ODJI_STD=ntsc|pal|auto forces the TV standard (default auto-detect). */
+    {
+        const char *st = getenv("ODJI_STD");
+        if (st) {
+            if (streq_ci(st, "ntsc")) fm_cvbs_set_std(&d, CVBS_STD_NTSC);
+            else if (streq_ci(st, "pal")) fm_cvbs_set_std(&d, CVBS_STD_PAL);
+            else fm_cvbs_set_std(&d, CVBS_STD_AUTO);
+        }
     }
     int fields = 0;
 

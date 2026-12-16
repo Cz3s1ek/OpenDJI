@@ -54,14 +54,18 @@ _Static_assert(sizeof(odji_canvas_shm_t) == 64u + ODJI_CANVAS_PIXELS * 4u,
 /* Publish one frame. Fields are written while seq is odd (reader retries),
  * pixels between the odd and even stores, and the even store is the release
  * that makes the whole frame visible. */
-static inline void odji_canvas_shm_publish(volatile odji_canvas_shm_t *c,
+static inline void odji_canvas_shm_publish_field(volatile odji_canvas_shm_t *c,
                                            odji_u32 mode, odji_u32 freq_mhz,
                                            odji_i32 signal_db, odji_u32 ant_sel,
                                            odji_u32 hsync_score,
-                                           const odji_u32 *pixels)
+                                           const odji_u32 *pixels, odji_u32 field_id,
+                                           odji_u32 ready_us, odji_u32 epoch)
 {
     odji_u32 seq = c->hdr.seq;
     seq = (seq | 1u) + 1u;          /* next even value, monotonically growing */
+
+    __atomic_store_n(&c->hdr.seq, seq | 1u, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
 
     c->hdr.magic = ODJI_CANVAS_MAGIC;
     c->hdr.w = ODJI_CANVAS_W;
@@ -72,14 +76,21 @@ static inline void odji_canvas_shm_publish(volatile odji_canvas_shm_t *c,
     c->hdr.ant_sel = ant_sel;
     c->hdr.hsync_score = hsync_score;
     c->hdr.reserved[0] = 1u;
-    __atomic_store_n(&c->hdr.seq, seq | 1u, __ATOMIC_RELAXED);
-    __atomic_thread_fence(__ATOMIC_RELEASE);
-
+    c->hdr.reserved[1] = field_id;
+    c->hdr.reserved[2] = ready_us; /* low 32 bits of monotonic us */
+    c->hdr.reserved[3] = epoch;    /* zero = uninstrumented */
     for (odji_u32 i = 0; i < ODJI_CANVAS_PIXELS; i++) {
         c->pixels[i] = pixels[i];
     }
     __atomic_thread_fence(__ATOMIC_RELEASE);
     __atomic_store_n(&c->hdr.seq, seq, __ATOMIC_RELEASE);
+}
+
+static inline void odji_canvas_shm_publish(volatile odji_canvas_shm_t *c,
+        odji_u32 mode, odji_u32 freq, odji_i32 db, odji_u32 ant,
+        odji_u32 hsync, const odji_u32 *pixels)
+{
+    odji_canvas_shm_publish_field(c, mode, freq, db, ant, hsync, pixels, 0, 0, 0);
 }
 
 /* Snap one complete frame.  Returns 0 on a consistent frame, -1 if it could

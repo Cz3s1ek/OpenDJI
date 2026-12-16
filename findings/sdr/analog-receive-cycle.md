@@ -1,5 +1,12 @@
 # Sparrow2 Analog Receive Cycle, Capture Stall & Gain Table
 
+**G3 follow-up, 15 December.** The contributor's [POC 1.4 trial](https://github.com/LAP87/OpenDJI/pull/78)
+on build 38460 increased the number of synchronized observations from
+43/300 to 290/300 and completed fields from about 1.7/s to 4/s. The
+operator reported no visible gain. The receive cycle grew from roughly
+343 to 514 ms. This result is specific to that test. There is no basis
+for enabling that scheduler experiment on N3.
+
 **Status: ✅ cycle, 3-way phase split, search-hold, gain/DC tables, and `wm1695` comparison reproduced on OpenDJI hardware (`za530_pro` & `wm1695`, fw `01.00.1600`); capture stall remains external-reported / un-reproduced in short runs.**
 
 The ~`507 ms` receive cycle was initially measured at ~`10 Hz` on Goggles 3 (`e3t_zv902`, fw `01.00.1400` / build `32055`) via `gate-scan`, and has now been resolved at ~`200 Hz` on Goggles 3 (`e3t_zv902`, fw `01.00.1600` / build `38460`) for both `za530_pro` and `wm1695` image sets, alongside live verification of O4 search-hold and per-band gain/DC table writes on `za530_pro`.

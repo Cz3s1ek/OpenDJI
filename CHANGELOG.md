@@ -2,6 +2,13 @@
 
 ## Unreleased (Live Analog VTX Decode, Goggles 2/3 SDR Parity & Public Cleanup)
 
+- **Analog field timing and recovery.** AP8 shared memory publishes once
+  per accepted field. The viewer records field IDs and repush results.
+  Separate counters track decoded, interpolated, held and blanked rows.
+  The [N3 bench](findings/sdr/n3-bench.md) includes opt-in NEON and
+  parallel replay, PAL/NTSC gap tests and synthetic antenna comparisons.
+  Older device replay missed deadlines despite a 59.943 fields/s average.
+  The G3 transport experiments are documented separately.
 - **Retune fence for sticky analog video.** A channel change (`set-mode analog`
   frequency, `center` fine-tune) while a video frame is retained no longer
   flashes the spectrum/meters canvas: the last picture stays on screen with a
@@ -18,6 +25,23 @@
   pacing (`video_state host test: ALL PASS`).  The daemon cross-compiles clean
   (`-Wall -Wextra`, aarch64 E3T target).
 
+- **Analog `host16` no-skip intake: field phase now carries across capture gaps.**
+  The daemon estimates the inter-window gap from the wall-clock interval between
+  two consecutive captures minus the previous window's own length, passes it via
+  `fm_cvbs_set_gap()` and feeds `fm_cvbs_push_i16()` on a monotonic sequence,
+  instead of resetting the line state with `fm_cvbs_reset_line()` before every
+  window. `fm_cvbs_gap()` advances `cur_line`/`field_parity` by the true elapsed
+  time, so lines decoded after the gap land on their real rows instead of being
+  placed backwards from the next V-sync; before lock, after a
+  tune/antenna/standard/route change, or on a non-positive estimate it falls back
+  to the reset path by itself. Live-verified on Goggles 3 (fw `01.00.1600`,
+  NTSC VTX `5658 MHz`): the operator judged the picture clearly better than the
+  reset-per-window baseline (less rolling, fewer re-lock artifacts); the
+  field-completion rate stays gated by the windowed feed (~4.5 fields/s at
+  ~11.5 windows/s), so the gain is row placement, not rate. Details:
+  [`findings/sdr/analog-intake-chroma-snr.md`](findings/sdr/analog-intake-chroma-snr.md)
+  §17.1.
+
 - **`tools/duml`: discovery no longer assumes `lsusb` or a fixed product id.**
   `exp_blackbox_rce.py` gated every run on `lsusb -d 2ca3:0020`, which does not
   exist on Windows, so the tool reported "no DJI DUML device on USB bus" on a
@@ -25,7 +49,7 @@
   same path that later opens the pipe) and prints every DJI device it can see
   when nothing matches, with the WinUSB/Zadig hint. `UsbTransport.find()` also
   selects on the MI4 interface (`0x04`/`0x85`) instead of `idProduct 0x0020`,
-  because the goggles change PID with the USB mode — our own G3 enumerates as
+  because the goggles change PID with the USB mode — the G2 was observed as
   `2ca3:0021` in video mode. A failed `find()` is now a one-line error instead
   of a traceback. Tests: `tests/test_probe_usb.py` (5 cases, injected fake
   `usb.core`, no hardware).

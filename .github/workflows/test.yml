@@ -27,6 +27,22 @@ jobs:
           gcc -O3 -Wall -Wextra -DODJI_FM_CVBS_TEST fm_cvbs_demod.c rx_diversity.c test_fm_cvbs.c -lm -o /tmp/t_cvbs && /tmp/t_cvbs
           /tmp/t_cvbs --transients
           /tmp/t_cvbs --diversity
+          /tmp/t_cvbs --n3-pairs
+          /tmp/t_cvbs --n3-quad
+          /tmp/t_cvbs --n3-sync
+          /tmp/t_cvbs --timing
+          bash ../mods/mods/sdr-view/test_host.sh
+          gcc -O2 -Wall test_canvas_shm_race.c -o /tmp/t_canvas && /tmp/t_canvas
+      - name: N3 AP8 publication and SIMD equivalence (offline AArch64)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user clang lld
+          bash sdr/test_n3_ap8.sh
+      - name: N3 DMA layout checks
+        run: |
+          python3 -m pip install numpy
+          python3 sdr/test_n3_lanes.py
+          python3 sdr/test_n3_replay_summary.py
       - name: field tools tests
         run: |
           python3 tools/gate_stats.py --selftest

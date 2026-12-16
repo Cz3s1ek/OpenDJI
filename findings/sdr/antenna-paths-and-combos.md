@@ -31,12 +31,10 @@ simultaneously capturable combinations is:
 - **4 single chains** (`0x01`, `0x02`, `0x04`, `0x08`), and
 - **6 two-chain pairs** (`0x03`, `0x05`, `0x06`, `0x09`, `0x0a`, `0x0c`).
 
-Three- and four-chain masks are rejected by `analog_routes` (`0x07`, `0x0f`,
-etc.).  A "4-chain view" is therefore a **sequence** of single/pair captures,
-not one DMA transfer.
-
-On N3 only `0x04`/`0x08` are clocked; the pair set collapses to `0x0c` and every mode
-that touches `RX0`/`RX1` falls back to the N3 `AUTO` pair (`0x0c`).
+The standard route parser accepts one or two chains. Raw captures can use
+a different layout. See the [N3 lane audit and matched trials](n3-bench.md).
+The tested N3 receive state yielded usable samples from lanes 2 and 3.
+Modes that request RX0/RX1 fall back to the N3 AUTO pair.
 
 **The format follows the chain count (measured 2026-12-13).** With one or two chains
 selected the 8 bytes are that many 16-bit I/Q lanes; with three or four the same 8 bytes
@@ -47,16 +45,18 @@ is the 1–2-chain case only.
 
 **The N3 has four antennas in hardware.** DJI's FCC antenna datasheet for `ZV300`
 (exhibit 7755384) lists `Ant0`–`Ant3`, all 5.8 GHz and linear (`Ant0`/`Ant1` external omni
-2.50 dBi, `Ant2`/`Ant3` internal 4.00 dBi); the product is **2T4R**. The `idle` column is
-therefore a **firmware** state, not a board limit: all four RXDFE blocks answer with the
+2.50 dBi, `Ant2`/`Ant3` internal 4.00 dBi); the product is **2T4R**. The `idle` column
+describes the observed state. In earlier checks, all four RXDFE blocks answered with the
 RFIC id `0xc4680000`, all four have programmed descriptor rings (`+0xa4`/`+0xac`), and only
-`+0xb4` differs (`0,0,1,1`). No single-bit enable exists in `0x5204xxxx` or the safe
+`+0xb4` differs (`0,0,1,1`). The search found no single-bit enable in `0x5204xxxx` or the safe
 `0x5200xxxx` windows; the lead is the G3 precedent — the O4 search *computes* a receiver
 count and a four-byte call-site patch restores four chains, i.e. a code path in L1C, not a
 register. Confirming it statically is blocked: the N3 `l1c.img` is an `IM*H` container with
-a non-public generation key (all five public o-gs keys fail `plain_cksum`). Value, measured:
-pair correlation `0.685` → ideal two-branch MRC over the live pair is only ≈ **+0.75 dB**, so
-four chains buy robustness in multipath rather than a headline SNR gain.
+a non-public generation key (all five public o-gs keys fail `plain_cksum`).
+The physical antenna mapping and simultaneous availability of all four
+inputs in N3 analog mode remain open. The previously reported pair
+correlation of 0.685 alone
+does not determine the SNR gain of a combiner.
 
 ---
 

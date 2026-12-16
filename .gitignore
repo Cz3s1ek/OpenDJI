@@ -32,6 +32,11 @@ snapshot/
 tool-output/
 bootarea_goggles_*
 
+# Raw I/Q captures (large binaries; captures/README.md is kept)
+captures/*.bin
+captures/*.iq
+captures/*.iq16
+
 # Sensitive device/flight data (never commit)
 **/flight_record/
 **/*.DAT

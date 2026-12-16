@@ -287,6 +287,32 @@ void fm_cvbs_set_gap(fm_cvbs_demod_t *d, uint32_t missing_samples)
     d->gap_missing_samples = missing_samples;
 }
 
+/* Line-locked timing recovery (the measured-edge analogue): a VTX crystal runs
+ * about 1 % off the nominal standard rate, and every sample->line conversion
+ * that divides by the nominal rate misplaces rows across capture gaps — the
+ * visible roll.  `line_avg_x100` is the measured mean H-sync interval (x100);
+ * once it is available and within 5 % of nominal, use it instead of the
+ * nominal rate.  Before the first measurement (or on an implausible value)
+ * the nominal rate is returned, so behaviour is unchanged until the signal
+ * has been measured. */
+static float fm_eff_line_samples(const fm_cvbs_demod_t *d)
+{
+    float nom = d->nom_line_samples;
+    if (!(nom > 1.0f)) nom = 976.0f;
+    if (d->line_avg_x100 > 0u) {
+        float meas = (float)d->line_avg_x100 / 100.0f;
+        if (meas > nom * 0.95f && meas < nom * 1.05f) return meas;
+    }
+    return nom;
+}
+
+/* Keep old pixels for holdover, but never count an earlier field as fresh. */
+static void discard_coverage(fm_cvbs_demod_t *d)
+{
+    for (int i = 0; i < CVBS_OUT_H_MAX; ++i)
+        d->row_written[i] = d->row_blank[i] = 0;
+}
+
 /* Gap between two capture windows.  If the row is known, keep it: advance the
  * field phase by the exact number of missing samples and stay placed, so the lines
  * in this window land on their real rows instead of being staged and dropped.
@@ -308,14 +334,24 @@ static void fm_cvbs_gap(fm_cvbs_demod_t *d)
         fm_cvbs_reset_line(d);
         return;
     }
-    float nls = d->nom_line_samples;
+    float nls = fm_eff_line_samples(d);
     if (!(nls > 1.0f)) nls = (float)(d->sample_rate_hz ? d->sample_rate_hz : 15360000u) / 15625.0f;
-    float period = d->field_period;
+    /* Keep the field wrap on the same line clock as the row prediction below.
+     * field_phase counts real samples and a field is a fixed 262.5/312.5 lines,
+     * so the field ends after (field_period / nom_line_samples) *measured* lines.
+     * Scaling the nominal period by (measured / nominal) puts the parity flip and
+     * the row clamp on the true field boundary instead of ~3.6 lines late; with no
+     * measurement fm_eff_line_samples() returns nominal and this is a no-op. */
+    float nom = d->nom_line_samples;
+    float period = (nom > 1.0f && d->field_period > 0.0f)
+                     ? (d->field_period / nom) * nls
+                     : d->field_period;
     if (!(period > nls)) period = 312.5f * nls;
 
     d->field_phase += (float)(d->sample_pos - d->phase_pos) + (float)missing;
     d->phase_pos = d->sample_pos;
     d->last_hsync_pos = d->last_vsync_pos = 0;
+    if (d->field_phase >= period) discard_coverage(d);
     while (d->field_phase >= period) {
         d->field_phase -= period;
         d->field_parity ^= 1;
@@ -328,6 +364,7 @@ static void fm_cvbs_gap(fm_cvbs_demod_t *d)
     if (lines > max_lines) lines = max_lines;
     d->cur_line  = lines;
     d->gap_lines = lines;
+    d->chroma_hist = 0;
     d->vsync_cooldown -= (int)((float)missing / nls);
     if (d->vsync_cooldown < 0) d->vsync_cooldown = 0;
     d->stage_n       = 0;
@@ -345,6 +382,11 @@ static void fm_cvbs_gap(fm_cvbs_demod_t *d)
 
 void fm_cvbs_reset_line(fm_cvbs_demod_t *d)
 {
+    discard_coverage(d);
+    d->cur_line = 0;
+    d->sync_height_avg = 0;
+    d->chroma_hist = 0;
+    d->sync_thr_locked = 0.0f;
     d->skip_line = 0;
     d->gap_missing_samples = 0;
     d->last_hsync_pos = d->last_vsync_pos = 0;
@@ -410,6 +452,7 @@ static __attribute__((noinline)) void place_staged(fm_cvbs_demod_t *d)
         uint32_t *dst = &d->fb[y * CVBS_OUT_W];
         for (int x = 0; x < CVBS_OUT_W; x++) dst[x] = src[x];
         d->row_written[y] = 1;
+        d->row_blank[y] = d->stage_blank[(first + k) % CVBS_STAGE_LINES];
     }
     d->stage_n = 0;
     d->stage_lost = 0;
@@ -428,9 +471,10 @@ static __attribute__((noinline)) void interpolate_missing(fm_cvbs_demod_t *d)
         int y0 = y;
         while (y < h && !d->row_written[y]) y++;
         int y1 = y;
-        /* Only smooth short dropouts.  A long run is better left holding the previous
-         * field's rows than smeared between two distant neighbours. */
-        if (y1 - y0 > 4) continue;
+        /* Extend #83's repair to 40 rows only between two picture rows.
+         * Do not stretch one edge row over a large part of a moving field. */
+        if (y1-y0 > 40 || (y1-y0 > 4 && (y0 == 0 || y1 == h ||
+            d->row_blank[y0-1] || d->row_blank[y1]))) continue;
         const uint32_t *above = (y0 > 0) ? &d->fb[(y0 - 1) * CVBS_OUT_W] : 0;
         const uint32_t *below = (y1 < h) ? &d->fb[y1 * CVBS_OUT_W] : 0;
         if (!above && !below) return;   /* nothing written this field at all */
@@ -457,7 +501,53 @@ static __attribute__((noinline)) void interpolate_missing(fm_cvbs_demod_t *d)
     }
 }
 
+static void finish_rows(fm_cvbs_demod_t *d)
+{
+    uint32_t before = d->interp_rows;
+    interpolate_missing(d);
+    d->height_last = d->out_h;
+    d->rows_interp = (uint16_t)(d->interp_rows - before);
+    d->rows_last_field = d->rows_blank = 0;
+    d->black_rows = d->black_bands = 0;
+    int previous_black = 0;
+    for (int y = 0; y < CVBS_OUT_H_MAX; ++y) {
+        d->row_prev[y] = 0;
+        if (y >= d->height_last) continue;
+        if (d->row_blank[y]) d->rows_blank++;
+        else if (d->row_written[y]) {
+            d->rows_last_field++;
+            d->row_prev[y] = 1;
+        }
+        int black = 1;
+        for (int x = 0; x < CVBS_OUT_W; ++x)
+            if (d->fb[y*CVBS_OUT_W+x] != 0xff000000u) { black = 0; break; }
+        d->black_rows += black;
+        d->black_bands += black && !previous_black;
+        previous_black = black;
+    }
+    d->rows_held = d->height_last - d->rows_last_field - d->rows_interp - d->rows_blank;
+    discard_coverage(d);
+}
+
 /* Render one completed scanline from d->line_buf[0 .. d->line_len-1] into d->fb */
+#ifdef ODJI_CVBS_NEON
+#include "cvbs_neon.h"
+#else
+#define drain_batches() ((void)0)
+#endif
+
+#ifdef ODJI_CVBS_PROFILE
+#include "cvbs_profile.h"
+uint64_t cvbs_line_ticks, cvbs_pixel_ticks, cvbs_lines, cvbs_fast, cvbs_full_color;
+#define PROFILE_ROW(d) do { \
+    uint64_t start_tick = cvbs_ticks(); \
+    decode_scanline(d); \
+    cvbs_line_ticks += cvbs_ticks() - start_tick; \
+} while (0)
+#else
+#define PROFILE_ROW(d) decode_scanline(d)
+#endif
+
 static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
 {
     const int is_pal = (d->detected_std == CVBS_STD_PAL);
@@ -481,6 +571,7 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
     if (d->line_unplaced) {
         /* No known row yet: stage the line; place_staged() addresses it at the next V-sync. */
         int slot = d->stage_head;
+        d->stage_blank[slot] = 0;
         dst = &d->stage[slot * CVBS_OUT_W];
         d->stage_head = (slot + 1) % CVBS_STAGE_LINES;
         if (d->stage_n < CVBS_STAGE_LINES) d->stage_n++;
@@ -494,7 +585,10 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
         /* Too short to decode.  While unplaced it must still occupy a ring slot so the
          * rest stay aligned; once placed, leave the row alone and let
          * interpolate_missing() rebuild it from its neighbours at field end. */
-        if (d->line_unplaced) fill_black(dst);
+        if (d->line_unplaced) {
+            fill_black(dst);
+            d->stage_blank[(d->stage_head + CVBS_STAGE_LINES - 1) % CVBS_STAGE_LINES] = 1;
+        }
         return;
     }
 
@@ -527,10 +621,16 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
     if (blank_n > 0) blank_avg /= (float)blank_n;
     else blank_avg = sync_avg + 0.286f * (d->white_level - d->sync_level);
 
+    if (!d->line_unplaced) d->row_blank[y] = 0;
+
     /* Vertical-interval line (equalising or broad pulse): sync is low again at
      * ~32.3..33.5 us where a normal line carries picture.  Draw it black instead of
-     * a torn row.  A black picture sits at blanking level, so only a real pulse
-     * reaches this threshold. */
+     * a torn row.  Only a pulse that reaches down to the sync tip counts: picture
+     * (even a very dark scene) sits at or above blanking level, so a loose trigger
+     * mis-draws dark active lines as harsh pure-black bands (observed on G3, ap8,
+     * dark scene: ratio 20-40 % rows scattered through the field).  0.15 of the
+     * sync-to-blanking range keeps genuine V-blank pulses (ratio ~0) and rejects
+     * dark picture. */
     {
         int w0 = (int)(32.3f * us_to_s);
         int w1 = (int)(33.5f * us_to_s);
@@ -539,9 +639,12 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
             for (int i = w0; i < w1; i++) m += d->line_buf[i];
             m /= (float)(w1 - w0);
             if ((blank_avg - sync_avg) > 0.05f &&
-                m < sync_avg + 0.4f * (blank_avg - sync_avg)) {
+                m < sync_avg + 0.15f * (blank_avg - sync_avg)) {
                 fill_black(dst);
-                if (!d->line_unplaced) d->row_written[y] = 1;
+                if (d->line_unplaced)
+                    d->stage_blank[(d->stage_head + CVBS_STAGE_LINES - 1) % CVBS_STAGE_LINES] = 1;
+                else
+                    d->row_blank[y] = d->row_written[y] = 1;
                 d->vbi_blanked++;
                 return;
             }
@@ -553,6 +656,20 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
     float line_sync_h = blank_avg - sync_avg;
     float glob_span   = d->white_level - d->sync_level;
     if (glob_span < 0.05f) glob_span = 0.05f;
+    /* Estimate the 40 IRE reference across lines. A single noisy porch
+     * must not set the gain of that same row. Only repair an envelope
+     * that has fallen below 80% of its expected 140 IRE span. */
+    if (line_sync_h > 0.02f) {
+        if (d->sync_height_avg == 0) d->sync_height_avg = line_sync_h;
+        else d->sync_height_avg += 0.125f * (line_sync_h - d->sync_height_avg);
+    }
+    if (glob_span < 2.8f * d->sync_height_avg) {
+        glob_span = 3.5f * d->sync_height_avg;
+        float b_lo = sync_avg + 0.20f * glob_span;
+        float b_hi = sync_avg + 0.40f * glob_span;
+        if (blank_avg < b_lo) blank_avg = b_lo;
+        if (blank_avg > b_hi) blank_avg = b_hi;
+    }
     float video_span = glob_span * 0.7143f;
     if (line_sync_h > glob_span * 0.14f && line_sync_h < glob_span * 0.45f) {
         /* 40 IRE sync -> 100 IRE white = 2.5 * sync_h */
@@ -689,6 +806,23 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
      * reduced-bandwidth stage is active (or about to become active). */
     const int store_hist = (stage > 0 || d->chroma_stage > 0);
 
+#ifdef ODJI_CVBS_PROFILE
+    uint64_t pixels_start = cvbs_ticks();
+    cvbs_lines++;
+    cvbs_fast += fast;
+    cvbs_full_color += fast && use_chroma && !store_hist;
+#endif
+#ifdef ODJI_CVBS_NEON
+    if (batching && fast && use_chroma && !store_hist && !d->line_unplaced &&
+        d->px_min_len <= CVBS_BATCH_MAX) {
+        queue_row(d, dst, blank_avg, inv_video_span, burst_cos, burst_sin,
+                  chroma_gain, is_pal && d->pal_odd);
+        d->chroma_hist = 0;
+        d->chroma_stage = chroma_stage_for(d->est_snr_db, d->chroma_stage);
+        d->row_written[y] = 1;
+        return;
+    }
+#endif
     /* Luma-only path: no chroma IIR and no vertical history, so the per-pixel
      * work is independent and the compiler can vectorise it.  Used whenever
      * colour is off or the progressive stage has reached mono. */
@@ -728,6 +862,9 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
                 row[x] = 0xff000000u | (g8 << 16) | (g8 << 8) | g8;
             }
         }
+#ifdef ODJI_CVBS_PROFILE
+        cvbs_pixel_ticks += cvbs_ticks() - pixels_start;
+#endif
         d->chroma_hist = 0;
         d->chroma_stage = chroma_stage_for(d->est_snr_db, d->chroma_stage);
         if (!d->line_unplaced) d->row_written[y] = 1;
@@ -818,6 +955,9 @@ static __attribute__((noinline)) void decode_scanline(fm_cvbs_demod_t *d)
             row[x] = 0xff000000u | (g8 << 16) | (g8 << 8) | g8;
         }
     }
+#ifdef ODJI_CVBS_PROFILE
+    cvbs_pixel_ticks += cvbs_ticks() - pixels_start;
+#endif
     if (use_chroma && stage < 3 && store_hist) {
         d->chroma_hist_idx = (slot + 1) & 3;
         d->chroma_hist = 1;
@@ -833,6 +973,7 @@ void fm_cvbs_decode_line_test(fm_cvbs_demod_t *d)
 {
     decode_scanline(d);
 }
+void fm_cvbs_finish_test(fm_cvbs_demod_t *d) { finish_rows(d); }
 void fm_cvbs_interp_test(fm_cvbs_demod_t *d)
 {
     interpolate_missing(d);
@@ -917,18 +1058,31 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
                                                  : (d->line_pos > d->nom_line_samples * 0.55f));
             if (min_phase_ok) {
                 d->resync = 0;
-                /* Trim back to the actual falling edge (sync_run + ~0.35 us sync LPF delay) */
+                /* Correct small edge jitter only on a plausible, consecutive
+                 * H interval. Keep exactly the observed tail: shifting trim
+                 * alone would duplicate samples or read stale buffer data. */
                 int lead = d->sync_run + (int)(fs * 0.35e-6f);
+                if (d->line_avg_x100 && d->last_hsync_pos && !d->missed_hsync) {
+                    float err = (float)(d->sample_pos - d->last_hsync_pos) - fm_eff_line_samples(d);
+                    if (err >= -3.0f && err <= 3.0f)
+                        lead += (int)(err + (err < 0 ? -0.5f : 0.5f));
+                }
                 int trim = d->line_len - lead;
                 if (trim > 0) d->line_len = trim;
                 if (d->skip_line && !d->line_unplaced) {
                     /* Locate this edge, including the partial line since restart. */
                     float at = d->field_phase + (float)(d->sample_pos - d->phase_pos) - lead;
-                    if (at >= d->field_period) at -= d->field_period;
-                    d->cur_line = (int)(at / d->nom_line_samples + 0.5f);
+                    float line = fm_eff_line_samples(d);
+                    float period = d->field_period * line / d->nom_line_samples;
+                    if (at >= period) {
+                        at -= period;
+                        discard_coverage(d);
+                        d->field_parity ^= 1;
+                    }
+                    d->cur_line = (int)(at / line + 0.5f);
                     d->skip_line = 0;
                 } else if (d->hsync_locked) {
-                    decode_scanline(d);
+                    PROFILE_ROW(d);
                 }
 
                 /* Preserve the exact leading sync samples already in line_buf */
@@ -944,7 +1098,7 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
                 if (d->last_hsync_pos != 0u && d->sample_pos > d->last_hsync_pos) {
                     uint64_t gap = d->sample_pos - d->last_hsync_pos;
                     /* Drop a skipped line or a V-sync interval. */
-                    if (gap < (uint64_t)(d->nom_line_samples * 1.5f)) {
+                    if (gap > d->nom_line_samples * 0.95f && gap < d->nom_line_samples * 1.05f) {
                         d->line_sum += gap;
                         if (++d->line_n >= 4096u) {
                             d->line_avg_x100 = (uint32_t)((d->line_sum * 100u) / d->line_n);
@@ -962,28 +1116,33 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
             }
         }
         /* Broad V-sync pulse detection (>= 13.5 us continuous sync) */
-        if (d->sync_run >= vsync_s && d->vsync_cooldown == 0) {
+        /* A broad interference pulse can arrive after the 180-line
+         * cooldown but before either standard's vertical interval. */
+        if (d->sync_run == vsync_s && d->vsync_cooldown == 0 &&
+            d->last_vsync_pos && d->sample_pos - d->last_vsync_pos <
+                (uint64_t)(fm_eff_line_samples(d) * (d->force_std == CVBS_STD_PAL ? 298 : 250))) {
+            d->rejected_vsync++;
+            d->vsync_cooldown = 3;
+        }
+        if (d->sync_run == vsync_s && d->vsync_cooldown == 0) {
+            drain_batches();
             d->vsync_count++;
             if (d->last_vsync_pos != 0u && d->sample_pos > d->last_vsync_pos) {
                 uint64_t gap = d->sample_pos - d->last_vsync_pos;
                 d->vsync_gap_samples = (gap > 0xffffffffu) ? 0xffffffffu : (uint32_t)gap;
             }
+            /* A partial window is not a measurement of the field period. */
+            int full_interval = d->last_vsync_pos != 0 && !d->line_unplaced;
             d->last_vsync_pos = d->sample_pos;
             if (d->line_unplaced) {
                 /* A window boundary left the row unknown: place the staged tail of the
                  * field that just ended, backwards from this V-sync. */
                 place_staged(d);
-            } else if (d->cur_line > 200 && d->cur_line < 350) {
+            } else if (full_interval && d->cur_line > 200 && d->cur_line < 350) {
                 d->field_len_hint = d->cur_line;
             }
             /* Rebuild rows this field never produced, then start a fresh map. */
-            interpolate_missing(d);
-            for (int i = 0; i < CVBS_OUT_H_MAX; i++) d->row_prev[i] = d->row_written[i];
-            d->rows_last_field = 0;
-            for (int i = 0; i < CVBS_OUT_H_MAX; i++) {
-                if (d->row_written[i]) d->rows_last_field++;
-                d->row_written[i] = 0;
-            }
+            finish_rows(d);
             d->lines_last_field = d->cur_line;
             {
                 const float fsf = (float)d->sample_rate_hz;
@@ -996,7 +1155,7 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
                     d->nom_line_samples = (d->force_std == CVBS_STD_PAL)
                                               ? fsf / 15625.0f : fsf / 15734.2657f;
                     d->out_h = (d->force_std == CVBS_STD_PAL) ? 288 : 240;
-                } else if (d->cur_line > 200 && d->cur_line < 350) {
+                } else if (full_interval && d->cur_line > 200 && d->cur_line < 350) {
                     if (d->cur_line > 285) {
                         d->detected_std = CVBS_STD_PAL;
                         d->nom_line_samples = fsf / 15625.0f;
@@ -1011,7 +1170,7 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
                  * when the decision actually changes (once per standard switch). */
                 if (d->detected_std != was) fm_cvbs_apply_std(d);
             }
-            if (d->cur_line > 100) {
+            if (d->cur_line > 100 && d->rows_last_field) {
                 d->frames_completed++;
                 field_done = 1;
             }
@@ -1043,12 +1202,21 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
     /* Flywheel free-run if an H-sync pulse was lost in heavy FPV noise */
     d->line_pos += 1.0f;
     if (d->line_pos >= d->line_limit) {
-        decode_scanline(d);
+        if (d->missed_hsync < 10 || d->line_unplaced) PROFILE_ROW(d);
         d->line_len = 0;
-        d->line_pos -= d->nom_line_samples;
+        d->line_pos -= fm_eff_line_samples(d);
         d->cur_line++;
         d->missed_hsync++;
+        /* Reset from missed line edges, not per-sample sync level. This also
+         * works for a stuck low input and for the NEON seven-sample fast path. */
         if (d->missed_hsync >= 10) {
+            if (d->missed_hsync == 32 && d->frames_completed) {
+                d->level_init = 0.0f;
+                d->sync_height_avg = 0;
+                d->chroma_hist = 0;
+                d->resync = 1;
+                d->reacquired_levels++;
+            }
             d->hsync_locked = 0;
             d->sync_thr_locked = 0.0f;
             d->color_locked = 0;
@@ -1059,17 +1227,13 @@ static inline __attribute__((always_inline)) int process_baseband_sample(fm_cvbs
          * so the V-sync still sees the real count and auto-detect can tell them apart;
          * the old 263 reset fired before a PAL field could ever reach 285. */
         if (d->cur_line >= 350) {
+            drain_batches();
             if (d->line_unplaced) place_staged(d);
-            interpolate_missing(d);
-            for (int i = 0; i < CVBS_OUT_H_MAX; i++) d->row_prev[i] = d->row_written[i];
-            d->rows_last_field = 0;
-            for (int i = 0; i < CVBS_OUT_H_MAX; i++) {
-                if (d->row_written[i]) d->rows_last_field++;
-                d->row_written[i] = 0;
-            }
+            finish_rows(d);
             d->cur_line = 0;
-            d->frames_completed++;
-            field_done = 1;
+            d->free_wraps++;
+            d->last_vsync_pos = 0;
+            /* No source V-sync. A free-running wrap is not a new field. */
         }
     }
 
@@ -1126,10 +1290,47 @@ int fm_cvbs_process_phase_i8(fm_cvbs_demod_t *d, const int8_t *phase, uint32_t c
     const float sign = d->invert_fm ? -1.0f : 1.0f;
     const float scale = PI_F / 127.0f;
 
+#ifdef ODJI_CVBS_NEON
+    batching = 1;
+#endif
     for (uint32_t n = 0; n < count; n++) {
+#ifdef ODJI_CVBS_NEON
+        /* Between two envelope refreshes the threshold is constant. Speculate
+         * only over the seven following samples. If even one crosses sync,
+         * retry in the ordinary state machine without committing any state. */
+        if ((d->env_tick & 7u) == 1u && count-n >= 7 && d->sync_int == 0 &&
+            d->line_len <= 2041 && d->line_pos+7 < d->line_limit) {
+            float y = d->lpf_y, s = d->sync_lpf, low = d->sync_thr_cur;
+            float values[7];
+            int safe = 1;
+#pragma clang loop unroll(full)
+            for (int j = 0; j < 7; ++j) {
+                float z = sign * (float)phase[n+j] * scale;
+                y += d->lpf_alpha * (z-y);
+                s += d->sync_lpf_alpha * (z-s);
+                values[j] = y;
+                safe &= s >= low;
+            }
+            if (safe) {
+                for (int j = 0; j < 7; ++j) d->line_buf[d->line_len+j] = values[j];
+                d->lpf_y = y;
+                d->sync_lpf = s;
+                d->line_len += 7;
+                d->line_pos += 7;
+                d->sample_pos += 7;
+                d->env_tick += 7;
+                n += 6;
+                continue;
+            }
+        }
+#endif
         float df = sign * (float)phase[n] * scale;
         fields += process_baseband_sample(d, df);
     }
+#ifdef ODJI_CVBS_NEON
+    drain_batches();
+    batching = 0;
+#endif
     return fields;
 }
 
