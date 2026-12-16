@@ -22,6 +22,26 @@ int main(void)
     CHECK(odji_video_render_now(1, 0) == 0, "sticky does not repaint meters");
     CHECK(odji_video_render_now(1, 1) == 1, "sticky repaints on new field");
 
+    /* Retune fence arms only with a retained frame and a non-zero timeout. */
+    CHECK(odji_fence_arm(1, 4000) == 1, "fence arms on retained frame");
+    CHECK(odji_fence_arm(0, 4000) == 0, "no fence without a retained frame");
+    CHECK(odji_fence_arm(1, 0) == 0, "fence_ms 0 disables the fence");
+
+    /* The fence holds while the new channel is unlocked and unexpired. */
+    CHECK(odji_fence_step(1, 0, 0) == 1, "fence holds during retune");
+    /* A lock resolves it: video resumes on the new channel. */
+    CHECK(odji_fence_step(1, 1, 0) == 0, "lock resolves the fence");
+    /* Expiry resolves it: the meters canvas returns. */
+    CHECK(odji_fence_step(1, 0, 1) == 0, "expiry resolves the fence");
+    CHECK(odji_fence_step(1, 1, 1) == 0, "lock wins over expiry");
+    /* An idle fence stays idle. */
+    CHECK(odji_fence_step(0, 0, 0) == 0, "idle fence stays idle");
+
+    /* The RETUNING HUD repaints at most every period while held. */
+    CHECK(odji_fence_hud_due(1, 300000ull, 0ull, 250000ull) == 1, "hud due after period");
+    CHECK(odji_fence_hud_due(1, 100000ull, 0ull, 250000ull) == 0, "hud not due early");
+    CHECK(odji_fence_hud_due(0, 900000ull, 0ull, 250000ull) == 0, "no hud when idle");
+
     if (fails) { printf("video_state host test: %d FAIL\n", fails); return 1; }
     printf("video_state host test: ALL PASS\n");
     return 0;

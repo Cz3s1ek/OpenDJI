@@ -767,6 +767,41 @@ static u32             g_last_cvbs = 0u;
  * on a transient unlock.  Reset on channel/search/digital changes. */
 static int             g_video_sticky = 0;
 static int             g_video_live = 0;
+/* Retune fence: a frequency change while a frame is retained keeps the last
+ * picture on the canvas (with a RETUNING HUD) until the new channel locks or
+ * the fence expires.  g_video_fence_ms is the timeout; 0 disables the fence
+ * (legacy flash-to-meters on every channel change). */
+static int             g_video_fence = 0;
+static u64             g_fence_start_us = 0u;
+static u64             g_fence_deadline_us = 0u;
+static u64             g_fence_hud_last_us = 0u;
+static u32             g_video_fence_ms = 4000u;
+#define FENCE_HUD_PERIOD_US 250000u
+
+/* Clear the sticky-video state (channel/search/digital/route changes). */
+static void video_state_reset(void)
+{
+    g_video_fence = 0;
+    g_video_sticky = 0;
+    g_video_live = 0;
+}
+
+/* Frequency change while a frame is retained: arm the retune fence instead
+ * of dropping to the meters canvas.  Without a retained frame (or with the
+ * fence disabled) this is the plain reset. */
+static void video_fence_arm(void)
+{
+    if (!odji_fence_arm(g_video_sticky, (int)g_video_fence_ms)) {
+        video_state_reset();
+        return;
+    }
+    g_video_fence = 1;
+    g_video_live = 0;               /* HOLD marker until the new lock */
+    g_fence_start_us = now_us();
+    g_fence_deadline_us = g_fence_start_us + (u64)g_video_fence_ms * 1000ull;
+    g_fence_hud_last_us = 0u;       /* force an immediate HUD repaint */
+    /* g_video_sticky stays 1: the retained frame is what the fence shows. */
+}
 /* sdr-view polls sdr-canvas.bin every 16 ms, so producing a new 921 KB canvas
  * faster than that only burns memcpy + file I/O the consumer never sees. */
 static u64             g_canvas_last_us = 0u;
@@ -1005,6 +1040,25 @@ static void render_canvas(u32 mode, u32 freq_mhz, const char *band_lbl, u32 ch_n
         odji_write_atomic("sdr-canvas.bin.tmp", "sdr-canvas.bin", &g_canvas, sizeof(g_canvas));
 }
 
+/* Retune-fence HUD: repaint only the top bar over the retained video frame.
+ * The pixels below stay the last decoded picture; the elapsed-time readout
+ * tells the user the retune is still in progress. */
+static void render_fence_hud(u32 freq_mhz, u32 elapsed_ms)
+{
+    g_canvas.hdr.freq_mhz = freq_mhz;
+    px_fill(0, 0, CANVAS_W, 24, 0xd0102434);
+    px_fill(0, 23, CANVAS_W, 1, 0xff2fd3c8);
+    char hud[128], *p = hud;
+    p = buf_str(p, "ODJI SDR | RETUNING ");
+    p = buf_u64(p, freq_mhz);
+    p = buf_str(p, "M | ");
+    p = buf_u64(p, elapsed_ms);
+    p = buf_str(p, "ms");
+    px_text(8, 8, hud, 0xffe8f7ff);
+    if (canvas_publish() != 0)
+        odji_write_atomic("sdr-canvas.bin.tmp", "sdr-canvas.bin", &g_canvas, sizeof(g_canvas));
+}
+
 static void save_canvas_ppm(const char *path)
 {
     s64 fd = sys_open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -1135,6 +1189,8 @@ static void write_analog_status(int link, s32 signal_db, u32 frames, u32 uptime_
     p = buf_str(p, "cvbs="); p = buf_u64(p, g_last_cvbs); p = buf_str(p, "\n");
     p = buf_str(p, "video_sticky="); p = buf_u64(p, g_video_sticky ? 1 : 0); p = buf_str(p, "\n");
     p = buf_str(p, "video_live="); p = buf_u64(p, g_video_live ? 1 : 0); p = buf_str(p, "\n");
+    p = buf_str(p, "fence="); p = buf_u64(p, g_video_fence ? 1 : 0); p = buf_str(p, "\n");
+    p = buf_str(p, "fence_ms="); p = buf_u64(p, g_video_fence_ms); p = buf_str(p, "\n");
     p = buf_str(p, "stall="); p = buf_u64(p, g_stall); p = buf_str(p, "\n");
     p = buf_str(p, "stall_checks="); p = buf_u64(p, g_stall_checks); p = buf_str(p, "\n");
     p = buf_str(p, "dma_ptr="); p = buf_u64(p, g_dma_ptr); p = buf_str(p, "\n");
@@ -2256,8 +2312,7 @@ int c_main(int argc, char **argv)
                                 cur_mode = 1;
                                 mset(g_psd_peak, 0, sizeof(g_psd_peak));
                                 g_demod_inited = 0;
-                                g_video_sticky = 0;
-                                g_video_live = 0;
+                                video_fence_arm();
                                 resolve_ant();
                                 if (g_ant_mode == ODJI_ANT_AUTO) {
                                     u32 aw = 0u, ar = 0u;
@@ -2269,8 +2324,7 @@ int c_main(int argc, char **argv)
                         } else if (starts_with(line, "set-mode digital")) {
                             cur_mode = 0;
                             g_demod_inited = 0;
-                            g_video_sticky = 0;
-                            g_video_live = 0;
+                            video_state_reset();
                             g_search_hold = 0u;
                             g_gain_db = 0u;
                             g_slow_dc = 0u;
@@ -2292,8 +2346,7 @@ int c_main(int argc, char **argv)
                                 g_ant_auto_word = aw;
                                 resolve_ant();
                             }
-                            g_video_sticky = 0;
-                            g_video_live = 0;
+                            video_state_reset();
                             render_canvas(cur_mode ? 1u : 2u, cur_freq, BAND_NAMES[cur_band], cur_ch,
                                           cur_dbm, (u32)g_ant_mode, hsync, ++frames, 0);
                         } else if (starts_with(line, "set-antenna ")) {
@@ -2326,8 +2379,7 @@ int c_main(int argc, char **argv)
                                 g_route = rr;
                                 g_demod_inited = 0;
                                 g_div_inited = 0;
-                                g_video_sticky = 0;
-                                g_video_live = 0;
+                                video_state_reset();
                                 write_analog_status(cur_mode && cur_dbm > -80, cur_dbm, frames,
                                                     (u32)((now_us() - t_start) / 1000000ULL));
                             }
@@ -2341,8 +2393,7 @@ int c_main(int argc, char **argv)
                                     (g_std_sel == 1u) ? CVBS_STD_NTSC : CVBS_STD_AUTO);
                                 g_demod.seq_valid = 0;   /* re-lock on the new geometry */
                             }
-                            g_video_sticky = 0;
-                            g_video_live = 0;
+                            video_state_reset();
                             write_analog_status(cur_mode && cur_dbm > -80, cur_dbm, frames,
                                                 (u32)((now_us() - t_start) / 1000000ULL));
                         } else if (starts_with(line, "set-bw ")) {
@@ -2351,8 +2402,7 @@ int c_main(int argc, char **argv)
                                 g_bw_code = v;
                                 if (v == 3u) g_phase_decim = 0;   /* mutually exclusive */
                                 g_demod_inited = 0;
-                                g_video_sticky = 0;
-                                g_video_live = 0;
+                                video_state_reset();
                                 u32 rb = 0;
                                 s2_cmd(fd, CMD_SET_BW_EX, g_bw_code, BW_EX_MAGIC, 0, 0,
                                        &rsp, &rb, 4u, 3000);
@@ -2363,8 +2413,7 @@ int c_main(int argc, char **argv)
                             g_phase_decim = parse_dec(line + 10) ? 1u : 0u;
                             if (g_phase_decim) g_bw_code = 4u;
                             g_demod_inited = 0;   /* re-init at the new rate */
-                            g_video_sticky = 0;
-                            g_video_live = 0;
+                            video_state_reset();
                             write_analog_status(cur_mode && cur_dbm > -80, cur_dbm, frames,
                                                 (u32)((now_us() - t_start) / 1000000ULL));
                         } else if (starts_with(line, "set-diversity ")) {
@@ -2386,8 +2435,7 @@ int c_main(int argc, char **argv)
                             s32 v = parse_dec(line + 11);
                             g_iq_window = (v > 0) ? (u32)v : 0u;
                             g_demod_inited = 0;
-                            g_video_sticky = 0;
-                            g_video_live = 0;
+                            video_state_reset();
                             write_analog_status(cur_mode && cur_dbm > -80, cur_dbm, frames,
                                                 (u32)((now_us() - t_start) / 1000000ULL));
                         } else if (starts_with(line, "set-hold ")) {
@@ -2401,6 +2449,18 @@ int c_main(int argc, char **argv)
                             }
                             write_analog_status(cur_mode && cur_dbm > -80, cur_dbm, frames,
                                                 (u32)((now_us() - t_start) / 1000000ULL));
+                        } else if (starts_with(line, "set-fence ")) {
+                            /* Retune-fence timeout in ms; 0 disables the fence
+                             * (legacy flash-to-meters on every channel change). */
+                            const char *a = line + 10;
+                            while (*a == ' ') a++;
+                            if (*a >= '0' && *a <= '9') {
+                                u32 ms = (u32)parse_dec(a);
+                                if (ms > 60000u) ms = 60000u;
+                                g_video_fence_ms = ms;
+                                write_analog_status(cur_mode && cur_dbm > -80, cur_dbm, frames,
+                                                    (u32)((now_us() - t_start) / 1000000ULL));
+                            }
                         } else if (starts_with(line, "set-gain ")) {
                             const char *a = line + 9;
                             while (*a == ' ') a++;
@@ -2452,8 +2512,7 @@ int c_main(int argc, char **argv)
                                            sizeof(tres), 3000);
                                 }
                                 g_demod.seq_valid = 0;
-                                g_video_sticky = 0;
-                                g_video_live = 0;
+                                video_fence_arm();
                             }
                             if (best_rms > 0u) cur_dbm = phase_rms_to_dbm(best_rms);
                             render_canvas(cur_mode ? 1u : 2u, cur_freq, BAND_NAMES[cur_band], cur_ch,
@@ -2635,22 +2694,50 @@ int c_main(int argc, char **argv)
             if (ok) {
                 g_video_live = cvbs_ok ? 1 : 0;
                 if (cvbs_ok) g_video_sticky = 1;
+                /* Retune fence: while armed, the retained frame stays on the
+                 * canvas and only the RETUNING HUD repaints, until the new
+                 * channel locks (fence resolves; video resumes on the next
+                 * field) or the fence expires (sticky drops and one meters
+                 * repaint clears the frozen frame). */
+                int fence_hold = 0;
+                if (g_video_fence) {
+                    u64 tn = now_us();
+                    int expired = (tn >= g_fence_deadline_us) ? 1 : 0;
+                    g_video_fence = odji_fence_step(1, cvbs_ok, expired);
+                    if (!g_video_fence && expired) {
+                        g_video_sticky = 0;
+                        render_canvas(1u, cur_freq, BAND_NAMES[cur_band], cur_ch, cur_dbm,
+                                      (u32)g_ant_mode, hsync, frames, 0);
+                        g_canvas_last_us = now_us();
+                    }
+                    fence_hold = g_video_fence;
+                }
                 int use_video = odji_video_use_video(g_video_sticky, cvbs_ok);
                 if (cur_dbm > -75 || cvbs_ok || g_video_sticky) {
                     frames++;
-                    /* In video mode the canvas only changes when a field completes.
-                     * Rewriting the 921 KB canvas on every capture window (including
-                     * windows that produced no new field) was pure I/O and memcpy
-                     * cost.  Spectrum mode still needs every update.
-                     * Once sticky, a transient unlock holds the last video frame
-                     * instead of flashing the spectrum/meters canvas. */
-                    int field_new = (g_demod.frames_completed != fields_before);
-                    u64 tnow = now_us();
-                    int canvas_due = (tnow - g_canvas_last_us) >= CANVAS_MIN_INTERVAL_US;
-                    if (odji_video_render_now(use_video, field_new) && canvas_due) {
-                        g_canvas_last_us = tnow;
-                        render_canvas(1u, cur_freq, BAND_NAMES[cur_band], cur_ch, cur_dbm,
-                                      (u32)g_ant_mode, hsync, frames, use_video);
+                    if (fence_hold) {
+                        u64 tnow = now_us();
+                        if (odji_fence_hud_due(1, tnow, g_fence_hud_last_us,
+                                               FENCE_HUD_PERIOD_US)) {
+                            g_fence_hud_last_us = tnow;
+                            render_fence_hud(cur_freq,
+                                             (u32)((tnow - g_fence_start_us) / 1000ull));
+                        }
+                    } else {
+                        /* In video mode the canvas only changes when a field completes.
+                         * Rewriting the 921 KB canvas on every capture window (including
+                         * windows that produced no new field) was pure I/O and memcpy
+                         * cost.  Spectrum mode still needs every update.
+                         * Once sticky, a transient unlock holds the last video frame
+                         * instead of flashing the spectrum/meters canvas. */
+                        int field_new = (g_demod.frames_completed != fields_before);
+                        u64 tnow = now_us();
+                        int canvas_due = (tnow - g_canvas_last_us) >= CANVAS_MIN_INTERVAL_US;
+                        if (odji_video_render_now(use_video, field_new) && canvas_due) {
+                            g_canvas_last_us = tnow;
+                            render_canvas(1u, cur_freq, BAND_NAMES[cur_band], cur_ch, cur_dbm,
+                                          (u32)g_ant_mode, hsync, frames, use_video);
+                        }
                     }
                 }
             } else {

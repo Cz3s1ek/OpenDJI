@@ -2,6 +2,22 @@
 
 ## Unreleased (Live Analog VTX Decode, Goggles 2/3 SDR Parity & Public Cleanup)
 
+- **Retune fence for sticky analog video.** A channel change (`set-mode analog`
+  frequency, `center` fine-tune) while a video frame is retained no longer
+  flashes the spectrum/meters canvas: the last picture stays on screen with a
+  `RETUNING` HUD (target frequency + elapsed time, repainted every 250 ms)
+  until the new channel locks, then video resumes on the first new field.  If
+  the new channel does not lock within the fence timeout, the fence expires,
+  sticky video drops and one meters repaint clears the frozen frame.  Search,
+  digital switch and route/standard/bandwidth/window changes still reset to the
+  meters canvas.  The timeout is `set-fence <ms>` in `analog.cmd` (default
+  `4000`, clamp `60000`, `0` restores the previous flash-to-meters behaviour);
+  live state is published as `fence=` / `fence_ms=` in `analog.status`.  The
+  decision helpers (`odji_fence_arm/_step/_hud_due`) are pure and live in
+  `video_state.h`; `test_video_state.c` covers arm/resolve/expire and HUD
+  pacing (`video_state host test: ALL PASS`).  The daemon cross-compiles clean
+  (`-Wall -Wextra`, aarch64 E3T target).
+
 - **`tools/duml`: discovery no longer assumes `lsusb` or a fixed product id.**
   `exp_blackbox_rce.py` gated every run on `lsusb -d 2ca3:0020`, which does not
   exist on Windows, so the tool reported "no DJI DUML device on USB bus" on a

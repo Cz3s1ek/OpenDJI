@@ -87,12 +87,28 @@ daemon reports `ping failed` after AP8.
 
 Once the FM-CVBS demod produces a field, the daemon keeps publishing the analog
 video canvas (last frame, with `HOLD` in the HUD during a transient unlock)
-instead of flashing back to the spectrum/meters canvas.  Channel, search and
-digital changes reset the state, so a new tune shows the scanner until it locks
+instead of flashing back to the spectrum/meters canvas.  Search and digital
+changes reset the state, so a new search shows the scanner until it locks
 again.  The decision is isolated in `video_state.h` and covered by
 `test_video_state.c` (`video_state host test: ALL PASS`).  The daemon also
 relaxes its per-loop sleep from 30 ms to 5 ms while video is held, and the
 canvas floor is 16 ms, to keep the field rate up.
+
+### Retune fence
+
+A channel change while a frame is retained no longer flashes the
+spectrum/meters canvas: the last picture stays on screen with a `RETUNING`
+HUD (target frequency + elapsed time, repainted every 250 ms) until the new
+channel locks, then video resumes on the first new field.  If the new channel
+does not lock within the fence timeout, the fence expires, sticky video drops
+and one meters repaint clears the frozen frame.  The fence arms on
+`set-mode analog` frequency changes and `center` fine-tunes; search, digital
+switch and route/standard/bandwidth changes still reset to the meters canvas.
+The timeout is `set-fence <ms>` in `analog.cmd` (default `4000`, clamp
+`60000`, `0` disables the fence and restores the flash-to-meters behaviour);
+the live state is in `analog.status` as `fence=` / `fence_ms=`.  The decision
+helpers (`odji_fence_arm/_step/_hud_due`) live in `video_state.h` and are
+covered by `test_video_state.c`.
 
 ### Choosing a route
 
