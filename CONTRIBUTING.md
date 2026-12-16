@@ -46,3 +46,11 @@ Findings state what was observed, on which unit, with which method — and stay 
 that. Negative results are reported as "not observed on this build", not as general claims.
 Documentation is written as reference material: no session logs, no narrative, no
 commentary about how material was obtained.
+
+## Repository hygiene
+
+Before opening a pull request, make sure it contains no:
+- device serial numbers, ADB IDs, personal MACs, private LAN IPs, or personal paths/usernames;
+- raw DJI flight logs (`flight_record/`, `*.DAT`, `DJIFlightRecord*`);
+- extracted DJI vendor binaries (`*.img`, `bootarea*`, firmware archives).
+

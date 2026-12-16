@@ -142,4 +142,4 @@ Or use the one-command internal SDR + UI launcher:
 ```
 
 Kill switch: `adb shell 'touch /data/local/tmp/odji/DISABLED'` + restart UI, or
-power-cycle the goggles. See [`../SECURITY.md`](../SECURITY.md) for safety rules.
+power-cycle the goggles.

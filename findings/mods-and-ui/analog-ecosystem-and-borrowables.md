@@ -64,7 +64,7 @@ largest measurable effect:
    documented deploy path would make the M7 hook a first-class mod artefact.
 2. **Safety invariants and a recovery ladder.** tinkerglass' `docs/safety.md` states
    invariants ("we write only X", "every failure ends with stock running") and a five-level
-   recovery ladder with a health check. Our `SECURITY.md` is prose; an invariant table with
+   recovery ladder with a health check. Our safety rules are prose; an invariant table with
    the enforcing code and test would be stronger.
 3. **A device contract as the single source of truth.** Their `contract/device.json` drives a
    generated C header and the TypeScript client. Our paths (`/data/local/tmp/odji`, the

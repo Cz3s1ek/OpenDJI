@@ -43,7 +43,7 @@ from elf_validate import ElfValidationError, validate_library
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUILD = os.path.join(REPO, "mods", "build")
-# Defaults: flat files in /vendor root (see SECURITY.md). dji_services can
+# Defaults: flat files in /vendor root . dji_services can
 # create/overwrite root-level /vendor files but CANNOT mkdir /vendor/odji or
 # /vendor/odji/mods. Mods and the loader live flat in /vendor:
 #   /vendor/libodji_loader.so      the loader (LD_PRELOAD)

@@ -12,7 +12,7 @@ state, using ONLY the proven volatile path:
 This script's read side is read-only (no flash: verbs, no staging) and is the
 RESCUE-CONFIRMATION step. Anything that writes the die (staging stock images,
 flashing) is gated behind an interactive owner confirmation and is documented
-in tools/safe-restore/README.md — see SECURITY.md before flashing.
+in tools/safe-restore/README.md — see the README there before flashing.
 
 Proven basis: findings/sdr/sparrow2-architecture.md (gpio0 chain & LK console
 in retail) and sdr/sparrow2_lk_dump.py.

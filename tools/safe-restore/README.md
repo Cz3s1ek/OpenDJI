@@ -106,7 +106,7 @@ permissive window), which is not implemented here yet.
 | G3 | Image size equals live partition size |
 | G4 | Partition exists on the device with matching size (SKU/model guard) |
 | G5 | **Target is NOT the active running slot** (cmdline `slot_suffix`); `--allow-active-slot` overrides (brick risk) |
-| G6 | `boot0`/`boot1` (LK+TOS) require `--allow-bootloader` (see [SECURITY.md](../../SECURITY.md)) |
+| G6 | `boot0`/`boot1` (LK+TOS) require `--allow-bootloader` |
 | G7 | `env` (A/B slot state) requires `--allow-env` (corrupt `env` causes wrong slot/brick) |
 | G8 | `rpmb` is always refused |
 | G9 | Target must not be mounted `rw` |
