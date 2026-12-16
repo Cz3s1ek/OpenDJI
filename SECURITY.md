@@ -34,3 +34,9 @@ Before pushing changes or logs to a public fork, never commit:
 - Device serial numbers, ADB IDs, personal MACs, private LAN IPs, or personal paths/usernames.
 - Raw DJI flight logs (`flight_record/`, `*.DAT`, `DJIFlightRecord*`).
 - Extracted DJI vendor binaries (`*.img`, `bootarea*`, firmware archives).
+
+---
+
+## 4. Trademark Notice
+
+"DJI", "Goggles 2", "Goggles N3", and "Goggles 3" are trademarks of DJI. This project is independent research conducted strictly on personally owned hardware for interoperability and repair, and is not affiliated with or endorsed by DJI.
