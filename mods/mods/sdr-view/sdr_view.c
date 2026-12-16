@@ -49,6 +49,7 @@
 #define SV_CANVAS_SHM   SV_DIR "/sdr-canvas.shm"
 #define SV_ANALOG_ON    SV_DIR "/analog-on"
 #define SV_DISABLE_FLAG SV_DIR "/sdr-view-off"
+#define SV_G2_FULL_FLAG SV_DIR "/g2-fullscreen"
 #define SV_LOG_PATH     SV_DIR "/sdr-view.log"
 
 typedef struct {
@@ -101,6 +102,26 @@ void sv_blit_2x_centered(uint32_t *dst_fb, int dst_w, int dst_h,
             d0[x * 2 + 1] = p;
             d1[x * 2]     = p;
             d1[x * 2 + 1] = p;
+        }
+    }
+}
+
+/* Exact 3x opaque fullscreen upscale (640x360 -> 1920x1080) used when G2
+ * fullscreen takeover mode (/data/local/tmp/odji/g2-fullscreen) is active. */
+void sv_scale_3x_argb(uint32_t *dst_fb, const uint32_t *src_px)
+{
+    if (!dst_fb || !src_px) return;
+    for (int y = 0; y < (int)SV_CANVAS_H; y++) {
+        const uint32_t *srow = src_px + (size_t)y * SV_CANVAS_W;
+        uint32_t *d0 = dst_fb + (size_t)(y * 3) * SV_FRAME_W;
+        uint32_t *d1 = d0 + SV_FRAME_W;
+        uint32_t *d2 = d1 + SV_FRAME_W;
+        for (int x = 0; x < (int)SV_CANVAS_W; x++) {
+            uint32_t p = srow[x] | 0xff000000u;
+            int dx = x * 3;
+            d0[dx] = p; d0[dx + 1] = p; d0[dx + 2] = p;
+            d1[dx] = p; d1[dx + 1] = p; d1[dx + 2] = p;
+            d2[dx] = p; d2[dx + 1] = p; d2[dx + 2] = p;
         }
     }
 }
@@ -173,6 +194,39 @@ static pthread_t g_worker;
 static uint32_t *g_surfs[SV_MAX_SURF];
 static int g_nsurf = 0;
 static int (*g_repush)(void) = NULL;
+static int (*g_repush_with_pre)(void) = NULL;
+static void (*g_set_pre_push)(void (*)(void)) = NULL;
+static void (*g_set_hold_ui)(int) = NULL;
+static pthread_mutex_t g_px_mtx = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t g_latest_px[SV_CANVAS_W * SV_CANVAS_H];
+static volatile int g_has_frame = 0;
+static volatile int g_g2_full = 0;
+
+static int sv_addr_mapped(const void *p)
+{
+    if (!p) return 0;
+    long pg = sysconf(_SC_PAGESIZE);
+    if (pg <= 0) return 0;
+    unsigned char vec = 0;
+    return mincore((void *)((uintptr_t)p & ~((uintptr_t)pg - 1u)), (size_t)pg, &vec) == 0;
+}
+
+static int sv_file_exists(const char *p);
+
+static void sv_g2_pre_push(void)
+{
+    if (!g_g2_full || !g_has_frame || g_nsurf <= 0) return;
+    if (sv_file_exists(SV_DISABLE_FLAG) || sv_file_exists(SV_ANALOG_ON)) return;
+    pthread_mutex_lock(&g_px_mtx);
+    int n = g_nsurf;
+    for (int i = 0; i < n; i++) {
+        uint32_t *dst = g_surfs[i];
+        if (sv_addr_mapped(dst)) {
+            sv_scale_3x_argb(dst, g_latest_px);
+        }
+    }
+    pthread_mutex_unlock(&g_px_mtx);
+}
 
 static struct {
     sv_canvas_hdr_t hdr;
@@ -311,10 +365,17 @@ static void *sv_worker_main(void *arg)
     (void)arg;
     sleep(3); /* allow dji_glasses + display-hook to settle */
     g_repush = (int (*)(void))dlsym(RTLD_DEFAULT, "odji_display_hook_repush");
+    g_repush_with_pre = (int (*)(void))dlsym(RTLD_DEFAULT, "odji_display_hook_repush_with_pre");
+    g_set_pre_push = (void (*)(void (*)(void)))dlsym(RTLD_DEFAULT, "odji_display_hook_set_pre_push");
+    g_set_hold_ui = (void (*)(int))dlsym(RTLD_DEFAULT, "odji_display_hook_set_hold_ui");
+    g_g2_full = sv_file_exists(SV_G2_FULL_FLAG);
+    if (g_g2_full && g_set_pre_push) {
+        g_set_pre_push(sv_g2_pre_push);
+    }
     int ns = sv_find_surfaces();
     if (sv_shm_init() == 0) sv_log("canvas: shared-memory mmap ok");
     else                     sv_log("canvas: no shm, using sdr-canvas.bin");
-    sv_log("online: surfaces=%d repush=%p", ns, (void *)g_repush);
+    sv_log("online: surfaces=%d repush=%p g2_full=%d", ns, (void *)g_repush, g_g2_full);
 
     int evfds[2];
     evfds[0] = open("/dev/input/event0", O_RDONLY | O_NONBLOCK);
@@ -322,12 +383,17 @@ static void *sv_worker_main(void *arg)
     long back_down = 0;
     int back_trig = 0;
     uint32_t last_seq = 0;
+    int held = 0;
     long last_scan = sv_now_ms();
 
     while (g_run) {
         sv_poll_back_longpress(evfds, 2, &back_down, &back_trig);
 
         if (sv_file_exists(SV_DISABLE_FLAG) || sv_file_exists(SV_ANALOG_ON)) {
+            if (held && g_set_hold_ui) {
+                g_set_hold_ui(0);
+                held = 0;
+            }
             usleep(60000);
             continue;
         }
@@ -341,7 +407,9 @@ static void *sv_worker_main(void *arg)
             uint32_t *before[SV_MAX_SURF];
             int before_n = g_nsurf;
             for (int i = 0; i < before_n; i++) before[i] = g_surfs[i];
+            pthread_mutex_lock(&g_px_mtx);
             sv_find_surfaces();
+            pthread_mutex_unlock(&g_px_mtx);
             last_scan = now;
             if (sv_surfaces_differ(before, before_n, g_surfs, g_nsurf)) {
                 usleep(50000);
@@ -352,15 +420,30 @@ static void *sv_worker_main(void *arg)
             if ((g_canvas.hdr.mode == 1u || g_canvas.hdr.mode == 2u) &&
                 g_canvas.hdr.seq != last_seq) {
                 last_seq = g_canvas.hdr.seq;
-                for (int i = 0; i < g_nsurf; i++) {
-                    sv_blit_2x_centered(g_surfs[i], SV_FRAME_W, SV_FRAME_H,
-                                        g_canvas.pixels, (int)SV_CANVAS_W, (int)SV_CANVAS_H);
+                if (g_g2_full && g_repush_with_pre) {
+                    pthread_mutex_lock(&g_px_mtx);
+                    memcpy(g_latest_px, g_canvas.pixels, sizeof(g_latest_px));
+                    g_has_frame = 1;
+                    pthread_mutex_unlock(&g_px_mtx);
+                    int rc = g_repush_with_pre();
+                    if (rc == 0 && !held && g_nsurf >= 2 && g_set_hold_ui) {
+                        g_set_hold_ui(1);
+                        held = 1;
+                        sv_log("g2_full ui_held=1");
+                    }
+                } else {
+                    for (int i = 0; i < g_nsurf; i++) {
+                        sv_blit_2x_centered(g_surfs[i], SV_FRAME_W, SV_FRAME_H,
+                                            g_canvas.pixels, (int)SV_CANVAS_W, (int)SV_CANVAS_H);
+                    }
+                    if (g_repush) g_repush();
                 }
-                if (g_repush) g_repush();
             }
         }
         usleep(16000); /* 60 Hz poll: keep up with the daemon's ~33 Hz canvas */
     }
+    if (held && g_set_hold_ui) g_set_hold_ui(0);
+    if (g_g2_full && g_set_pre_push) g_set_pre_push(NULL);
     if (evfds[0] >= 0) close(evfds[0]);
     if (evfds[1] >= 0) close(evfds[1]);
     return NULL;

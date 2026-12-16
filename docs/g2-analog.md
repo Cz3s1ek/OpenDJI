@@ -24,6 +24,13 @@ Frequency, standard and received strength were not measured.
 | Picture & Tuning | Full `rows=240` fields, `color=1` NTSC lock verified on G2 OLEDs; `CMD_SET_NF` (`DACR`+`VBAR`-safe) updates all 89 `RTOS` + 43 `X164` DDR slots with `faults=0`, while live R5 (`5804` vs `5826 MHz`) testing showed CEVA `X164` caches its channel in private TCM after boot, so channel changes use `pigeon_patch_analog.py --freq <MHz>` + ~30 s LK reload |
 | One-command launcher | [`sdr/g2_analog_start.sh`](../sdr/g2_analog_start.sh) (`--start`, `--status`, `--stop`/`--restore`) |
 
+## 2026-12-14 afternoon follow-up (display soak + X164 5.8 GHz search diagnosis)
+
+- **Fullscreen `GRAP0` display soak verified (`ui_held=1`, zero background flash):**
+  `mod_display_hook.so` adds mutex serialization, `odji_display_hook_repush_with_pre()`, and `odji_display_hook_set_hold_ui(1)` (parking `GFX-Client` after boot); `mod_sdr_view.so` opt-in `/data/local/tmp/odji/g2-fullscreen` scales `640×360 → 1920×1080` synchronously in `pre_push` on `dji_glasses`'s exact `g_last_buf` pointer (`setsid` launch avoids `adbd` PTY exit). Live-verified for `1,860+` / `60+` frames (`rc=0`, `health=1`) with zero stock-wallpaper flicker. (Note: suppressing stock `push_frame` or passing copied `frame_buf` structs returns `-1001` at ~240 pushes, and `VIDEO0` plane 4 lies behind the opaque idle `GRAP0` layer.)
+- **RTA7 `sh=8` + `7.68 MS/s` decimation + `0x0E8DDC` root cause:**
+  Live `mb[11]=peak` / `mb[12]=zero_wait` telemetry showed `zw=0` at `15.36 MS/s`, `pk` swinging `2 → 581 → 29 → 182`, and `live_15m_sh8.png` alternating clean Betaflight OSD with static noise bands. Inspecting `cp.img` revealed `pigeon_patch_analog.py` pinned the 2.4 GHz search list (`0x0E8DC4..0x0E8DDA`) but missed the adjacent 12-entry **5.8 GHz search list (`0x0E8DDC..0x0E8DF4`)** and two 5.8 GHz channel tables (`0x0E8C24..0x0E8C3A`, `0x0E8CA4..0x0E8CD8`) plus trailing `cp_RTOS.bin` slots (`0x2BEDDC..0x2BEE70`). These extra slots are now exposed behind `--lock-all-tables` in `pigeon_patch_analog.py` / `g2_analog_start.sh` (and `7.68 MS/s` behind `--7m68`) for live bench verification.
+
 Still open: runtime CEVA `X164` frequency-change path without LK reload, and the stock `libOmxMdcSenderSink` liveview injection path ([`findings/mods-and-ui/g2-display-and-liveview.md`](../findings/mods-and-ui/g2-display-and-liveview.md)).
 
 DJI's [Goggles 2 FAQ](https://www.dji.com/support/product/goggles-2) lists no

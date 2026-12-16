@@ -20,6 +20,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sys/mman.h>
 
 #include "../../api.h"
@@ -36,6 +37,9 @@ static void *g_last_handle;
 static int g_last_plane;
 static void *g_last_buf;
 static volatile int g_have_args;
+static volatile int g_hold_ui;
+static volatile int g_run;
+static pthread_mutex_t g_push_mtx = PTHREAD_MUTEX_INITIALIZER;
 
 /* The overlay panel registers here so it can redraw the window immediately
  * before the real push (E420Z's paint/n3menu design), which removes the
@@ -43,7 +47,17 @@ static volatile int g_have_args;
 __attribute__((visibility("default")))
 void odji_display_hook_set_pre_push(void (*cb)(void))
 {
+    pthread_mutex_lock(&g_push_mtx);
     g_pre_push = cb;
+    pthread_mutex_unlock(&g_push_mtx);
+}
+
+/* Park the stock UI compositor thread after startup while a fullscreen mod
+ * (e.g. Goggles 2 GRAP0 analog takeover) owns the framebuffer exclusively. */
+__attribute__((visibility("default")))
+void odji_display_hook_set_hold_ui(int on)
+{
+    g_hold_ui = on;
 }
 
 /* Pure helper for the host test: forward one call and count it. */
@@ -61,13 +75,20 @@ __attribute__((visibility("default")))
 int duss_hal_display_push_frame(void *display_handle, int plane_id,
                                 void *frame_buf)
 {
+    pthread_mutex_lock(&g_push_mtx);
     g_last_handle = display_handle;
     g_last_plane = plane_id;
     g_last_buf = frame_buf;
     g_have_args = 1;
     if (g_pre_push) g_pre_push();
     int rc = dh_forward(g_real, display_handle, plane_id, frame_buf, &g_pushes);
+    pthread_mutex_unlock(&g_push_mtx);
     if (g_real && rc == 0) odji_health_frame();
+#ifndef ODJI_DISPLAY_HOOK_TEST
+    while (g_hold_ui && g_run) {
+        usleep(20000);
+    }
+#endif
     return rc;
 }
 
@@ -93,12 +114,40 @@ int dh_addr_is_mapped(const void *p)
 __attribute__((visibility("default")))
 int odji_display_hook_repush(void)
 {
-    if (!g_have_args || !g_real) return -1;
-    if (!dh_addr_is_mapped(g_last_buf)) {
-        g_have_args = 0;   /* stale screen buffer: wait for a fresh push */
+    pthread_mutex_lock(&g_push_mtx);
+    if (!g_have_args || !g_real) {
+        pthread_mutex_unlock(&g_push_mtx);
         return -1;
     }
-    int rc = g_real(g_last_handle, g_last_plane, g_last_buf);
+    if (!dh_addr_is_mapped(g_last_buf)) {
+        g_have_args = 0;   /* stale screen buffer: wait for a fresh push */
+        pthread_mutex_unlock(&g_push_mtx);
+        return -1;
+    }
+    int rc = dh_forward(g_real, g_last_handle, g_last_plane, g_last_buf, &g_pushes);
+    pthread_mutex_unlock(&g_push_mtx);
+    if (rc == 0) odji_health_frame();
+    return rc;
+}
+
+/* Re-present under the same mutex after running g_pre_push() synchronously so
+ * fullscreen GRAP0 redraws and g_real cannot race with stock UI pushes. */
+__attribute__((visibility("default")))
+int odji_display_hook_repush_with_pre(void)
+{
+    pthread_mutex_lock(&g_push_mtx);
+    if (!g_have_args || !g_real) {
+        pthread_mutex_unlock(&g_push_mtx);
+        return -1;
+    }
+    if (!dh_addr_is_mapped(g_last_buf)) {
+        g_have_args = 0;
+        pthread_mutex_unlock(&g_push_mtx);
+        return -1;
+    }
+    if (g_pre_push) g_pre_push();
+    int rc = dh_forward(g_real, g_last_handle, g_last_plane, g_last_buf, &g_pushes);
+    pthread_mutex_unlock(&g_push_mtx);
     if (rc == 0) odji_health_frame();
     return rc;
 }
@@ -116,7 +165,9 @@ __attribute__((visibility("default")))
 int odji_display_hook_push_direct(int plane_id, void *frame_buf)
 {
     if (!g_have_args || !g_real || !frame_buf) return -1;
-    int rc = g_real(g_last_handle, plane_id, frame_buf);
+    pthread_mutex_lock(&g_push_mtx);
+    int rc = dh_forward(g_real, g_last_handle, plane_id, frame_buf, &g_pushes);
+    pthread_mutex_unlock(&g_push_mtx);
     if (rc == 0) odji_health_frame();
     return rc;
 }
@@ -152,9 +203,6 @@ static void dh_write_state(void)
     fclose(f);
 }
 
-#include <pthread.h>
-
-static volatile int g_run;
 static pthread_t g_thread;
 
 static void *dh_worker(void *arg)

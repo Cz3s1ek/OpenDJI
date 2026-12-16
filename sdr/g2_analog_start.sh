@@ -19,8 +19,10 @@ MODE="start"
 SKIP_BRINGUP=0
 FREQ_MHZ=5804
 STD="ntsc"
-HALVES=44
-ROUTE="video0"
+HALVES=120
+ROUTE="sdr-view"
+USE_7M68=0
+LOCK_ALL_TABLES=0
 STAGE_DIR="${ODJI_STAGE_DIR:-/data/local/tmp}"
 ODJI_DIR="${ODJI_DIR:-$STAGE_DIR/odji}"
 VENDOR_DIR="${PIGEON_VENDOR_DIR:-}"
@@ -45,6 +47,8 @@ while [ $# -gt 0 ]; do
         --std)          need_arg "$1" "${2:-}"; STD="$2"; shift 2 ;;
         --halves)       need_arg "$1" "${2:-}"; HALVES="$2"; shift 2 ;;
         --route)        need_arg "$1" "${2:-}"; ROUTE="$2"; shift 2 ;;
+        --7m68)         USE_7M68=1; shift ;;
+        --lock-all-tables) LOCK_ALL_TABLES=1; shift ;;
         --vendor-dir)   need_arg "$1" "${2:-}"; VENDOR_DIR="$2"; shift 2 ;;
         --ogs-path)     need_arg "$1" "${2:-}"; OGS_PATH="$2"; shift 2 ;;
         --key-hex)      need_arg "$1" "${2:-}"; KEY_HEX="$2"; shift 2 ;;
@@ -93,7 +97,7 @@ if [ "$MODE" = "stop" ]; then
     DEV="$(find_pigeon_dev || true)"
     if [ -n "$DEV" ]; then
         echo "[1/3] Stopping Pigeon pigeon_iq_tx gracefully while daemon drains..."
-        adb_sh "$STAGE_DIR/pigeon_adb $DEV 'touch /tmp/pigeon_stop; sleep 0.6' 2>/dev/null || true"
+        adb_sh "$STAGE_DIR/pigeon_adb $DEV 'touch /tmp/pigeon_stop; i=0; while [ \$i -lt 30 ]; do ps | grep -q \"[p]igeon_iq_tx\" || break; sleep 0.1; i=\$((i+1)); done' 2>/dev/null || true"
     fi
     echo "[2/3] Stopping pigeon_sdr_daemon..."
     adb_sh "echo stop > $ODJI_DIR/analog.cmd 2>/dev/null || true; sleep 0.4; for p in \$(pidof pigeon_sdr_daemon 2>/dev/null); do kill -9 \$p 2>/dev/null || true; done"
@@ -118,6 +122,9 @@ if [ "$SKIP_BRINGUP" -eq 0 ]; then
         key_args+=(--key-hex "$KEY_HEX")
     elif [ -n "$OGS_PATH" ]; then
         key_args+=(--ogs-path "$OGS_PATH")
+    fi
+    if [ "$LOCK_ALL_TABLES" -eq 1 ]; then
+        key_args+=(--lock-all-tables)
     fi
     echo "[1/5] Building volatile plaintext Pigeon images (freq=${FREQ_MHZ} MHz)..."
     python3 "$REPO_ROOT/tools/pigeon/pigeon_patch_analog.py" \
@@ -163,15 +170,22 @@ done
 $ADB push "$REPO_ROOT/mods/build/mod_display_hook.so" "$ODJI_DIR/mods/mod_display_hook.so" >/dev/null
 if [ "$ROUTE" = "video0" ]; then
     $ADB push "$REPO_ROOT/mods/build/mod_g2_video0.so" "$ODJI_DIR/mods/mod_g2_video0.so" >/dev/null
-    adb_sh "rm -f $ODJI_DIR/mods/mod_sdr_view.so && chmod 755 $ODJI_DIR/mods/mod_display_hook.so $ODJI_DIR/mods/mod_g2_video0.so"
+    adb_sh "rm -f $ODJI_DIR/mods/mod_sdr_view.so $ODJI_DIR/g2-fullscreen && chmod 755 $ODJI_DIR/mods/mod_display_hook.so $ODJI_DIR/mods/mod_g2_video0.so"
 else
     $ADB push "$REPO_ROOT/mods/build/mod_sdr_view.so" "$ODJI_DIR/mods/mod_sdr_view.so" >/dev/null
-    adb_sh "rm -f $ODJI_DIR/mods/mod_g2_video0.so && chmod 755 $ODJI_DIR/mods/mod_display_hook.so $ODJI_DIR/mods/mod_sdr_view.so"
+    adb_sh "rm -f $ODJI_DIR/mods/mod_g2_video0.so && touch $ODJI_DIR/g2-fullscreen && chmod 755 $ODJI_DIR/mods/mod_display_hook.so $ODJI_DIR/mods/mod_sdr_view.so"
 fi
 
-echo "[4/5] Starting pigeon_sdr_daemon (-d --${STD} --freq ${FREQ_MHZ}) and Pigeon pigeon_iq_tx ${HALVES}..."
+DAEMON_RATE_FLAG=""
+TX_RATE_ARG=""
+if [ "$USE_7M68" -eq 1 ]; then
+    DAEMON_RATE_FLAG="--7m68"
+    TX_RATE_ARG="7m"
+fi
+
+echo "[4/5] Starting pigeon_sdr_daemon (-d --${STD} ${DAEMON_RATE_FLAG} --freq ${FREQ_MHZ}) and Pigeon pigeon_iq_tx ${HALVES} ${TX_RATE_ARG}..."
 adb_sh "for p in \$(pidof pigeon_sdr_daemon 2>/dev/null); do kill -9 \$p 2>/dev/null || true; done"
-adb_sh "$STAGE_DIR/pigeon_sdr_daemon -d --${STD} --freq ${FREQ_MHZ} $DEV"
+adb_sh "$STAGE_DIR/pigeon_sdr_daemon -d --${STD} ${DAEMON_RATE_FLAG} --freq ${FREQ_MHZ} $DEV"
 
 B64="$(base64 -w0 "$SCRIPT_DIR/pigeon_iq_tx")"
 adb_sh "$STAGE_DIR/pigeon_adb $DEV 'touch /tmp/pigeon_stop; sleep 0.4; rm -f /tmp/tx.b64 /tmp/pigeon_iq_tx /tmp/pigeon_stop /tmp/iq_tx.log'"
@@ -181,9 +195,9 @@ while [ "$pos" -lt "$len" ]; do
     adb_sh "$STAGE_DIR/pigeon_adb $DEV 'printf %s $chunk >> /tmp/tx.b64'" >/dev/null
     pos=$((pos + 1600))
 done
-adb_sh "$STAGE_DIR/pigeon_adb $DEV 'busybox base64 -d /tmp/tx.b64 > /tmp/pigeon_iq_tx && chmod +x /tmp/pigeon_iq_tx && busybox nohup /tmp/pigeon_iq_tx $HALVES >/tmp/iq_tx.log 2>&1 </dev/null &'"
+adb_sh "$STAGE_DIR/pigeon_adb $DEV 'busybox base64 -d /tmp/tx.b64 > /tmp/pigeon_iq_tx && chmod +x /tmp/pigeon_iq_tx && busybox nohup /tmp/pigeon_iq_tx $HALVES $TX_RATE_ARG >/tmp/iq_tx.log 2>&1 </dev/null &'"
 
 echo "[5/5] Restarting dji_glasses with volatile Route=${ROUTE}..."
-adb_sh "setprop dji.glasses_service 0; pkill -x dji_glasses 2>/dev/null || true; rm -f $ODJI_DIR/g2-video0.log $ODJI_DIR/display-hook.state; sleep 0.5; sh -c 'trap \"\" HUP; LD_PRELOAD=$ODJI_DIR/libodji_loader.so:$ODJI_DIR/mods/mod_display_hook.so ODJI_MODS_DIR=$ODJI_DIR/mods /system/bin/dji_glasses -g -f >$ODJI_DIR/glasses.log 2>&1 </dev/null &'"
+adb_sh "setprop dji.glasses_service 0; stop dji_glasses 2>/dev/null || true; pkill -x dji_glasses 2>/dev/null || true; rm -f $ODJI_DIR/g2-video0.log $ODJI_DIR/sdr-view.log $ODJI_DIR/display-hook.state $ODJI_DIR/glasses.log; sleep 0.5; setsid env LD_PRELOAD=$ODJI_DIR/libodji_loader.so:$ODJI_DIR/mods/mod_display_hook.so ODJI_MODS_DIR=$ODJI_DIR/mods /system/bin/dji_glasses -g -f </dev/null >$ODJI_DIR/glasses.log 2>&1 &"
 sleep 4
 "$0" --status

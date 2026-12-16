@@ -167,6 +167,15 @@ class TestPigeonRepack(unittest.TestCase):
         )
         for off in pa.X164_NF_SLOTS:
             self.assertEqual(struct.unpack_from("<H", out_x164, off)[0], nf)
+        for off in pa.X164_EXTRA_NF_SLOTS:
+            self.assertEqual(struct.unpack_from("<H", out_x164, off)[0], 0)
+
+        out_rtos_all = pa.patch_cp_rtos(bytes(rtos), hook, nf, lock_all_tables=True)
+        out_x164_all = pa.patch_cp_x164(bytes(x164), nf, lock_all_tables=True)
+        for off in pa.RTOS_EXTRA_NF_SLOTS:
+            self.assertEqual(struct.unpack_from("<H", out_rtos_all, off)[0], nf)
+        for off in pa.X164_EXTRA_NF_SLOTS:
+            self.assertEqual(struct.unpack_from("<H", out_x164_all, off)[0], nf)
 
 
 if __name__ == "__main__":

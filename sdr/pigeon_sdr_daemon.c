@@ -377,6 +377,8 @@ int c_main(int argc, char **argv) {
     u32 freq_mhz = 5804U;
     u32 bench_sec = 0U;
     int do_daemon = 0;
+    u32 sample_rate = 15360000U;
+    int enable_color = 1;
     cvbs_std_t std = CVBS_STD_AUTO;
 
     for (int i = 1; i < argc; i++) {
@@ -389,6 +391,9 @@ int c_main(int argc, char **argv) {
             std = CVBS_STD_PAL;
         } else if (xstreq(a, "--auto")) {
             std = CVBS_STD_AUTO;
+        } else if (xstreq(a, "--7m68")) {
+            sample_rate = 7680000U;
+            enable_color = 0;
         } else if (xstreq(a, "--freq") && i + 1 < argc) {
             freq_mhz = parse_u32(argv[++i]);
         } else if (xstreq(a, "--bench") && i + 1 < argc) {
@@ -404,7 +409,7 @@ int c_main(int argc, char **argv) {
     }
 
     if (!usb_path) {
-        log_str("usage: pigeon_sdr_daemon [-d] [--ntsc|--pal|--auto] [--freq MHz] [--bench sec] [--dir path] <usb_devnode>\n");
+        log_str("usage: pigeon_sdr_daemon [-d] [--ntsc|--pal|--auto] [--7m68] [--freq MHz] [--bench sec] [--dir path] <usb_devnode>\n");
         return 1;
     }
 
@@ -424,7 +429,7 @@ int c_main(int argc, char **argv) {
     if (shm_map < 0 && shm_map > -4096) { log_str("mmap sdr-canvas.shm failed\n"); return 3; }
     volatile odji_canvas_shm_t *shm = (volatile odji_canvas_shm_t *)shm_map;
 
-    fm_cvbs_init(&g_demod, 15360000U, 1);
+    fm_cvbs_init(&g_demod, sample_rate, enable_color);
     fm_cvbs_set_std(&g_demod, std);
 
     int ufd = (int)sc4(SYS_openat, AT_FDCWD, (i64)usb_path, O_RDWR, 0);

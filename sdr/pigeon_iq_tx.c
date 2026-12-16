@@ -2,20 +2,19 @@
  * pigeon_iq_tx.c — Overlapped L1-LUT on-die FM_S8 discriminator + batched
  * USB 3.0 bulk10 streamer on Pigeon AP0 (ARMv7 Cortex-A7 @ 800 MHz).
  *
- * Pipeline (bounded CMD_STREAM chunks, default 200 halves = 300 ms):
- *   1. Arms RTA7 CMD_STREAM (mb[2]=4, mb[4]=chunk_halves <= 300) so RTA7 captures
- *      contiguous 1.5 ms IQ8 halves into the 128-slot ring at DDR 0x0F000000
- *      without tripping the CP heartbeat watchdog.
- *   2. AP0 chases mb[8] (wr_seq) slot-by-slot in real time while RTA7 captures,
- *      burst-copies each 46,080 B half from uncached /dev/mem via 8-word
- *      ldmia/stmia, runs a 2x-unrolled clz-normalized 16 KiB atan2 LUT, and
- *      batches 4 halves (92,160 B = 6 * 15,360 B) per write() to
- *      /dev/usb-ffs/bulk10/ep2.
- *   3. Between chunks, polls /tmp/pigeon_nf for a decimal/hex 5.8 GHz NF word
- *      (0x08ec..0x0adf) and applies it via DACR/VBAR-safe CMD_SET_NF (mb[2]=5).
+ * Pipeline (bounded stream chunks, default 120 halves = 180 ms):
+ *   1. Arms RTA7 CMD_STREAM (mb[2]=4, 15.36 MSPS) or CMD_STREAM_7M68 (mb[2]=6,
+ *      7.68 MSPS 2x-decimated when passed "7m"/"--7m") so RTA7 captures contiguous
+ *      1.5 ms IQ8 halves into the 128-slot ring at DDR 0x0F000000 without
+ *      tripping the CP heartbeat watchdog.
+ *   2. AP0 chases mb[8] (wr_seq) slot-by-slot in real time, burst-copies each
+ *      half from uncached /dev/mem via ldmia/stmia, runs a 2x-unrolled
+ *      clz-normalized 16 KiB atan2 LUT, and writes 92,160 B (6 * 15,360 B)
+ *      batches to /dev/usb-ffs/bulk10/ep2.
+ *   3. Polls /tmp/pigeon_stop for clean exit and /tmp/pigeon_nf for CMD_SET_NF.
  *
  * Usage on Pigeon:
- *   /tmp/pigeon_iq_tx [halves_per_chunk]   (default 200 = 300 ms, range 64..300)
+ *   /tmp/pigeon_iq_tx [halves_per_chunk] [7m]
  */
 
 typedef signed char i8;
@@ -40,19 +39,22 @@ typedef int i32;
 #define MAP_SHARED 1
 #define CLOCK_MONOTONIC 1
 
-#define MB_PHYS      0x0F800000U
-#define MB_SIZE      0x00001000U
-#define RING_PHYS    0x0F000000U
-#define RING_SIZE    0x005A0000U
-#define RING_SLOTS   128U
-#define HALF_SAMPS   23040U      /* 1.5 ms @ 15.36 MSPS */
-#define HALF_IQ8_B   46080U      /* 2 bytes/sample IQ8 */
-#define HALF_FMS8_B  23040U      /* 1 byte/sample FM_S8 */
-#define BATCH_HALVES 4U          /* 4 * 23,040 = 92,160 B = 6 * 15,360 B */
-#define MB_MAGIC     0x50494732U
-#define CMD_STREAM   4U
-#define CMD_SET_NF   5U
-#define SRC_CH0      0xFAD40000U
+#define MB_PHYS         0x0F800000U
+#define MB_SIZE         0x00001000U
+#define RING_PHYS       0x0F000000U
+#define RING_SIZE       0x005A0000U
+#define RING_SLOTS      128U
+#define HALF_SAMPS_15M  23040U
+#define HALF_IQ8_15M    46080U
+#define HALF_FMS8_15M   23040U
+#define HALF_SAMPS_7M   11520U
+#define HALF_IQ8_7M     23040U
+#define HALF_FMS8_7M    11520U
+#define MB_MAGIC        0x50494732U
+#define CMD_STREAM      4U
+#define CMD_SET_NF      5U
+#define CMD_STREAM_7M68 6U
+#define SRC_CH0         0xFAD40000U
 
 struct timespec { i32 tv_sec; i32 tv_nsec; };
 
@@ -92,6 +94,11 @@ static inline i32 sc6(i32 n, i32 a0, i32 a1, i32 a2, i32 a3, i32 a4, i32 a5) {
     return r0;
 }
 
+static int streq(const char *a, const char *b) {
+    while (*a && *b && *a == *b) { a++; b++; }
+    return *a == 0 && *b == 0;
+}
+
 static u32 parse_u32_auto(const char *s) {
     while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
     u32 v = 0;
@@ -128,8 +135,8 @@ static i8 ref_atan2_s8(i32 y, i32 x) {
 }
 
 static i8  g_atan2_lut[128 * 128];
-static u32 g_iq_cached[HALF_IQ8_B / 4U];
-static i8  g_fms8_batch[BATCH_HALVES * HALF_FMS8_B];
+static u32 g_iq_cached[HALF_IQ8_15M / 4U];
+static i8  g_fms8_batch[92160U];
 
 static void init_atan2_lut(void) {
     for (i32 iy = -64; iy < 64; iy++) {
@@ -145,7 +152,22 @@ static void burst_copy_46k(const u32 *src, u32 *dst) {
     (void)src; (void)dst;
     __asm__ volatile(
         "push {r4-r10, lr}\n"
-        "mov  r2, #1440\n"             /* 1440 * 32 B = 46,080 B */
+        "mov  r2, #1440\n"
+        "1:\n"
+        "ldmia r0!, {r3-r10}\n"
+        "stmia r1!, {r3-r10}\n"
+        "subs  r2, r2, #1\n"
+        "bne   1b\n"
+        "pop  {r4-r10, pc}\n"
+    );
+}
+
+__attribute__((naked))
+static void burst_copy_23k(const u32 *src, u32 *dst) {
+    (void)src; (void)dst;
+    __asm__ volatile(
+        "push {r4-r10, lr}\n"
+        "mov  r2, #720\n"
         "1:\n"
         "ldmia r0!, {r3-r10}\n"
         "stmia r1!, {r3-r10}\n"
@@ -193,18 +215,19 @@ static inline i8 lut_step(const i8 *lut, i32 pi, i32 pq, i32 ci, i32 cq) {
 }
 
 static void convert_half_to_fms8(const u32 *uncached_iq32, i8 *dst_fms8,
+                                 u32 half_samps, int is_7m,
                                  i32 *prev_i, i32 *prev_q,
                                  u32 *copy_us, u32 *lut_us) {
     u32 t0 = now_us();
-    burst_copy_46k(uncached_iq32, g_iq_cached);
+    if (is_7m) burst_copy_23k(uncached_iq32, g_iq_cached);
+    else       burst_copy_46k(uncached_iq32, g_iq_cached);
     u32 t1 = now_us();
 
     const i8 *iq = (const i8 *)g_iq_cached;
     const i8 *lut = g_atan2_lut;
     i32 pi = *prev_i, pq = *prev_q;
 
-    /* 2x unrolled clz LUT discriminator (HALF_SAMPS = 23040 is even) */
-    for (u32 i = 0; i < HALF_SAMPS; i += 2U) {
+    for (u32 i = 0; i < half_samps; i += 2U) {
         i32 ci0 = iq[i * 2U];
         i32 cq0 = iq[i * 2U + 1U];
         i32 ci1 = iq[i * 2U + 2U];
@@ -222,9 +245,9 @@ static void convert_half_to_fms8(const u32 *uncached_iq32, i8 *dst_fms8,
     *lut_us  += (t2 - t1);
 }
 
-static i32 flush_usb_batch(i32 ufd, u32 n_halves, u32 *usb_us) {
+static i32 flush_usb_batch(i32 ufd, u32 n_halves, u32 half_fms8_b, u32 *usb_us) {
     if (n_halves == 0U) return 0;
-    u32 total = n_halves * HALF_FMS8_B;
+    u32 total = n_halves * half_fms8_b;
     u32 t0 = now_us();
     u32 done = 0U;
     while (done < total) {
@@ -248,12 +271,12 @@ static void maybe_apply_nf(volatile u32 *mb, u32 *cur_nf) {
     if (nf < 0x08ECU || nf > 0x0ADFU || nf == *cur_nf) return;
 
     mb[3] = nf;
-    mb[4] = 0U; /* both RTOS + X164 */
+    mb[4] = 0U;
     mb[5] = 0U;
     __asm__ volatile("dsb sy" ::: "memory");
     mb[2] = CMD_SET_NF;
     __asm__ volatile("dsb sy" ::: "memory");
-    struct timespec ts = {0, 1000000}; /* 1 ms */
+    struct timespec ts = {0, 1000000};
     int ok = 0;
     for (int i = 0; i < 1000; i++) {
         if (mb[2] == 0U) { ok = 1; break; }
@@ -272,20 +295,29 @@ static void maybe_apply_nf(volatile u32 *mb, u32 *cur_nf) {
 }
 
 int c_main(int argc, char **argv) {
-    u32 chunk_halves = 44U; /* 66 ms contiguous chunk (44*23040 = 66*15360, zero ring slip) */
-    if (argc >= 2) {
-        u32 v = parse_u32_auto(argv[1]);
-        if (v >= 32U && v <= 300U) chunk_halves = v;
+    u32 chunk_halves = 120U;
+    int is_7m = 0;
+    for (int i = 1; i < argc; i++) {
+        if (streq(argv[i], "7m") || streq(argv[i], "--7m")) {
+            is_7m = 1;
+        } else if (argv[i][0] >= '0' && argv[i][0] <= '9') {
+            u32 v = parse_u32_auto(argv[i]);
+            if (v >= 32U && v <= 300U) chunk_halves = v;
+        }
     }
+
+    u32 half_samps  = is_7m ? HALF_SAMPS_7M : HALF_SAMPS_15M;
+    u32 half_iq8_b  = is_7m ? HALF_IQ8_7M   : HALF_IQ8_15M;
+    u32 half_fms8_b = is_7m ? HALF_FMS8_7M  : HALF_FMS8_15M;
+    u32 batch_halves = is_7m ? 8U : 4U;
+    u32 stream_cmd  = is_7m ? CMD_STREAM_7M68 : CMD_STREAM;
 
     init_atan2_lut();
 
     i32 fd = sc3(SYS_open, (i32)"/dev/mem", O_RDWR | O_SYNC, 0);
     if (fd < 0) return 2;
-
     i32 mb_map = sc6(SYS_mmap2, 0, (i32)MB_SIZE, PROT_RW, MAP_SHARED, fd, (i32)(MB_PHYS >> 12));
     if (mb_map < 0 && mb_map > -4096) return 3;
-
     i32 ring_map = sc6(SYS_mmap2, 0, (i32)RING_SIZE, PROT_RW, MAP_SHARED, fd, (i32)(RING_PHYS >> 12));
     if (ring_map < 0 && ring_map > -4096) return 4;
 
@@ -295,7 +327,7 @@ int c_main(int argc, char **argv) {
     i32 ufd = sc3(SYS_open, (i32)"/dev/usb-ffs/bulk10/ep2", O_WRONLY, 0);
     if (ufd < 0) return 6;
 
-    struct timespec poll_ts = {0, 200000}; /* 0.2 ms */
+    struct timespec poll_ts = {0, 200000};
     u32 cur_nf = 0U, chunks = 0U, sent_halves = 0U, overruns = 0U;
     u32 acc_copy = 0U, acc_lut = 0U, acc_usb = 0U;
     u32 win_t0 = now_us();
@@ -313,10 +345,11 @@ int c_main(int argc, char **argv) {
 
         mb[8] = 0U;
         mb[5] = 0U;
+        mb[12] = 0U;
         mb[3] = SRC_CH0;
         mb[4] = chunk_halves;
         __asm__ volatile("dsb sy" ::: "memory");
-        mb[2] = CMD_STREAM;
+        mb[2] = stream_cmd;
         __asm__ volatile("dsb sy" ::: "memory");
 
         u32 rd = 0U, batch_n = 0U;
@@ -331,14 +364,14 @@ int c_main(int argc, char **argv) {
                     pi = 1; pq = 0;
                 }
                 u32 slot = rd & (RING_SLOTS - 1U);
-                const u32 *src = (const u32 *)(ring_map + (i32)(slot * HALF_IQ8_B));
-                convert_half_to_fms8(src, g_fms8_batch + batch_n * HALF_FMS8_B,
-                                     &pi, &pq, &acc_copy, &acc_lut);
+                const u32 *src = (const u32 *)(ring_map + (i32)(slot * half_iq8_b));
+                convert_half_to_fms8(src, g_fms8_batch + batch_n * half_fms8_b,
+                                     half_samps, is_7m, &pi, &pq, &acc_copy, &acc_lut);
                 rd++;
                 sent_halves++;
                 batch_n++;
-                if (batch_n >= BATCH_HALVES) {
-                    if (flush_usb_batch(ufd, batch_n, &acc_usb) <= 0) {
+                if (batch_n >= batch_halves) {
+                    if (flush_usb_batch(ufd, batch_n, half_fms8_b, &acc_usb) <= 0) {
                         mb[2] = 0U;
                         return 0;
                     }
@@ -346,7 +379,7 @@ int c_main(int argc, char **argv) {
                 }
                 continue;
             }
-            if (mb[2] != CMD_STREAM) {
+            if (mb[2] != stream_cmd) {
                 wr = mb[8];
                 if (rd < wr) continue;
                 break;
@@ -355,7 +388,7 @@ int c_main(int argc, char **argv) {
         }
 
         if (batch_n > 0U) {
-            if (flush_usb_batch(ufd, batch_n, &acc_usb) <= 0) {
+            if (flush_usb_batch(ufd, batch_n, half_fms8_b, &acc_usb) <= 0) {
                 mb[2] = 0U;
                 return 0;
             }
@@ -365,11 +398,14 @@ int c_main(int argc, char **argv) {
         if (chunks >= 8U) {
             u32 dt_ms = (now_us() - win_t0) / 1000U;
             if (dt_ms == 0U) dt_ms = 1U;
-            u32 kbps = (sent_halves * 23040U) / dt_ms;
+            u32 kbps = (sent_halves * half_fms8_b) / dt_ms;
             log_str_err("[pigeon_iq_tx] halves="); log_u32_err(sent_halves);
             log_str_err(" dt_ms="); log_u32_err(dt_ms);
             log_str_err(" kBps="); log_u32_err(kbps);
             log_str_err(" ovr="); log_u32_err(overruns);
+            log_str_err(" sh="); log_u32_err(mb[10]);
+            log_str_err(" pk="); log_u32_err(mb[11]);
+            log_str_err(" zw="); log_u32_err(mb[12]);
             log_str_err(" copy_ms="); log_u32_err(acc_copy / 1000U);
             log_str_err(" lut_ms="); log_u32_err(acc_lut / 1000U);
             log_str_err(" usb_ms="); log_u32_err(acc_usb / 1000U);

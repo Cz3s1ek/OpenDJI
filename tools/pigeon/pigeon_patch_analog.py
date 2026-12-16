@@ -87,6 +87,25 @@ X164_NF_SLOTS: tuple[int, ...] = (
     *range(0x0EB7C8, 0x0EB7D0, 2),
 )
 
+# Additional 5.8 GHz channel & 12-entry search slots discovered on cp.img
+# (0x0E8DDC..0x0E8DF4). Gated behind --lock-all-tables pending live RF bench test.
+X164_EXTRA_NF_SLOTS: tuple[int, ...] = (
+    *range(0x0E8C24, 0x0E8C3A, 2),
+    0x0E8C44,
+    *range(0x0E8C4E, 0x0E8C56, 2),
+    *range(0x0E8CA4, 0x0E8CD8, 2),
+    *range(0x0E8DDC, 0x0E8DF4, 2),
+)
+
+RTOS_EXTRA_NF_SLOTS: tuple[int, ...] = (
+    0x2BEDDC,
+    0x2BEDE6,
+    0x2BEDE8,
+    0x2BEDEA,
+    0x2BEDEC,
+    *range(0x2BEE56, 0x2BEE70, 2),
+)
+
 
 def freq_mhz_to_nf(freq_mhz: int) -> int:
     if freq_mhz < 5470 or freq_mhz > 5969:
@@ -94,7 +113,12 @@ def freq_mhz_to_nf(freq_mhz: int) -> int:
     return BAND4_NF_MIN + (freq_mhz - 5470)
 
 
-def patch_cp_rtos(rtos_blob: bytes, hook_bin: bytes, nf: int) -> bytes:
+def patch_cp_rtos(
+    rtos_blob: bytes,
+    hook_bin: bytes,
+    nf: int,
+    lock_all_tables: bool = False,
+) -> bytes:
     if len(hook_bin) > RTOS_HOOK_MAX_BYTES:
         raise ValueError(f"hook binary too large ({len(hook_bin)} > {RTOS_HOOK_MAX_BYTES})")
     if nf < BAND4_NF_MIN or nf > BAND4_NF_MAX:
@@ -115,11 +139,18 @@ def patch_cp_rtos(rtos_blob: bytes, hook_bin: bytes, nf: int) -> bytes:
 
     for off in RTOS_NF_SLOTS:
         struct.pack_into("<H", buf, off, nf)
+    if lock_all_tables:
+        for off in RTOS_EXTRA_NF_SLOTS:
+            struct.pack_into("<H", buf, off, nf)
 
     return bytes(buf)
 
 
-def patch_cp_x164(x164_blob: bytes, nf: int) -> bytes:
+def patch_cp_x164(
+    x164_blob: bytes,
+    nf: int,
+    lock_all_tables: bool = False,
+) -> bytes:
     if nf < BAND4_NF_MIN or nf > BAND4_NF_MAX:
         raise ValueError(f"nf {nf:#x} out of range [{BAND4_NF_MIN:#x}..{BAND4_NF_MAX:#x}]")
 
@@ -138,6 +169,9 @@ def patch_cp_x164(x164_blob: bytes, nf: int) -> bytes:
 
     for off in X164_NF_SLOTS:
         struct.pack_into("<H", buf, off, nf)
+    if lock_all_tables:
+        for off in X164_EXTRA_NF_SLOTS:
+            struct.pack_into("<H", buf, off, nf)
 
     return bytes(buf)
 
@@ -148,6 +182,7 @@ def build_analog_images(
     tbie_key: bytes,
     hook_bin_path: Path,
     freq_mhz: int = 5804,
+    lock_all_tables: bool = False,
 ) -> tuple[Path, Path, Path]:
     nf = freq_mhz_to_nf(freq_mhz)
     hook_bin = hook_bin_path.read_bytes()
@@ -163,8 +198,8 @@ def build_analog_images(
 
     cp_c = pu.parse_container(vendor_dir / "cp.img")
     cp_plain = pu.decrypt_container(cp_c, tbie_key, verify=True)
-    patched_rtos = patch_cp_rtos(cp_plain["RTOS"], hook_bin, nf)
-    patched_x164 = patch_cp_x164(cp_plain["X164"], nf)
+    patched_rtos = patch_cp_rtos(cp_plain["RTOS"], hook_bin, nf, lock_all_tables=lock_all_tables)
+    patched_x164 = patch_cp_x164(cp_plain["X164"], nf, lock_all_tables=lock_all_tables)
     cp_out = out_dir / "cp_analog_plain.img"
     cp_out.write_bytes(
         pr.repack_container(
@@ -210,10 +245,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--key-hex", help="32-hex-char TBIE key")
     p.add_argument("--ogs-path", help="Path to dji-firmware-tools")
     p.add_argument("--key-name", default="TBIE-2020-02")
+    p.add_argument(
+        "--lock-all-tables",
+        action="store_true",
+        help="Also pin X164 5.8 GHz 12-ch search list (0x0E8DDC..0x0E8DF4) and trailing tables",
+    )
     args = p.parse_args(argv)
 
     key = _resolve_key(args)
-    n_out, c_out, i_out = build_analog_images(args.vendor_dir, args.out_dir, key, args.hook_bin, args.freq)
+    n_out, c_out, i_out = build_analog_images(
+        args.vendor_dir,
+        args.out_dir,
+        key,
+        args.hook_bin,
+        args.freq,
+        lock_all_tables=args.lock_all_tables,
+    )
     print(f"Built {n_out} ({n_out.stat().st_size} B)")
     print(f"Built {c_out} ({c_out.stat().st_size} B, freq={args.freq} MHz nf={freq_mhz_to_nf(args.freq):#x})")
     print(f"Built {i_out} ({i_out.stat().st_size} B)")
