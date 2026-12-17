@@ -1,0 +1,34 @@
+name: Documentation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main, codex/unified-cleanup]
+
+permissions:
+  contents: read
+
+jobs:
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check navigation, evidence and snapshot consistency
+        run: python3 .github/scripts/check_docs.py
+      - name: Verify the GitHub Pages export
+        run: python3 .github/scripts/flow_index.py --pages "$RUNNER_TEMP/opendji-site"
+      - name: Check documentation-only changes
+        if: >-
+          github.event_name == 'pull_request' &&
+          (github.head_ref == 'codex/unified-cleanup' ||
+           startsWith(github.head_ref, 'docs/') ||
+           contains(github.event.pull_request.labels.*.name, 'documentation-only'))
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/check_docs.py --docs-only-base "$BASE"
+      - name: Verify the hybrid branch against its common base
+        if: github.event_name == 'push' && github.ref_name == 'codex/unified-cleanup'
+        run: python3 .github/scripts/check_docs.py --docs-only-base "$(git merge-base origin/main HEAD)"

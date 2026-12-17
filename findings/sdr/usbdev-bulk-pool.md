@@ -11,7 +11,7 @@ CherryUSB `f_bulk` class. Host depth is already solved (PR #49/#50): depth 1 is
 11 MB/s, depth 8/16/32 is ~30–32 MB/s and flat. This document answers *what that
 30–32 MB/s is*, and what our code can do about it.
 
-**Image:** `/home/lenny/.opendji-safe/decrypted/V01.00.0900/ap_BLLK.bin`
+**Image:** `~/.opendji-safe/decrypted/V01.00.0900/ap_BLLK.bin`
 (N3 `zv300`, fw `01.00.0900`, 325,436 B, md5 `7fe99d17…e03b2d`). Every address
 below is a file offset == Thumb address, as with `sdr/m7usb/disasm.py`. The
 older `artifacts/sparrow2-plaintext/ap_bllk.bin` (an `0800` build) has the same

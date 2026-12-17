@@ -35,9 +35,9 @@ mkdir -p /data/dji 2>/dev/null
 rearm() {
     d=0
     while [ "$d" -le 3 ]; do
-        # Tar-arkiven i en aktiv dir tränger undan hooksen i kompressorns
-        # sorteringsband (observerat 2026-11-30: 5 tars => alla 4 hooks
-        # raderades utan att någon exec:ades). Städa dem först.
+        # Tar archives in an active directory displace hooks in the
+        # compressor's sort order. On 2026-11-30, five archives caused
+        # all four hooks to be deleted before any ran. Clean up archives first.
         rm -f "$HOOKBASE/$d"/ktop.log.*.tar.gz 2>/dev/null
         i=1
         while [ "$i" -le 4 ]; do
@@ -71,8 +71,8 @@ if [ -f /data/dji/mute-ui.sh ]; then
     setsid sh /data/dji/mute-ui.sh >> /data/local/tmp/odji/mute-ui.log 2>&1 </dev/null &
 fi
 
-# En tvingande USB-toggle per boot (properties kan ljuga: sys.usb.state=adb
-# medan hosten aldrig fick adb-interfacet). Markör per boot_id.
+# One forced USB toggle per boot_id. The host may lack the adb interface
+# even when sys.usb.state=adb. A marker tracks each boot.
 bootid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
 sw_mark="/data/dji/usb_switched_${bootid}"
 if [ -n "$bootid" ] && [ ! -f "$sw_mark" ]; then

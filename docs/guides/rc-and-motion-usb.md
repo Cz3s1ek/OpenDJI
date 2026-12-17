@@ -72,7 +72,7 @@ between controller and aircraft. That only exists on the air, and the goggles
 are the one device in this repository that can receive band 1 at 1 MHz
 granularity.
 
-## Underlag
+## Sources
 
 - `whitelewi1-ctrl/dji-rc2-research` — RC 2 descriptors, DUML replies, WiFi ports 8901/8902/40007/40009, Assistant firmware cache (`IM*H`, `PRAK`).
 - `gregszero/dji-rc-joystick` — RM-series vendor bulk EP `0x02`/`0x83`, sticks over DUML, `uinput`.

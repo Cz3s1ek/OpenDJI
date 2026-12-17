@@ -73,7 +73,7 @@ static int rewrite_tmp(const char *in, char *out, unsigned outsz) {
     return 1;
 }
 
-/* gemensam omskrivning: returnerar alternativsökväg eller 0 */
+/* Shared rewrite logic returns the alternate path or 0. */
 static const char *redirect_path(const char *in, char *buf, unsigned bufsz) {
     static const char djijson[] = "/system/etc/dji.json";
     static const char rtrjson[] = "/system/etc/router.json";

@@ -51,7 +51,7 @@ create a directory in place of a missing volume.
 
 The archive declares `dji_glasses`, `dji_media_server`, `dji_media_player`
 and `vold` in their corresponding `etc/init/*.rc` files. The UI and media
-server are also linked by the project's [background playback observations](../findings/firmware/analog-cpu-re.md#L186-L192).
+server are also linked by the project's [background playback observations](analog-cpu-re.md#7-the-background-clip-polling-loop-57--of-all-four-cores).
 The player and volume manager declarations alone establish no active call chain.
 
 All 11 entries in `dji_media_service.json` lines 3–38 are accounted for below.
@@ -77,17 +77,17 @@ The configuration does not identify a supported third-party recording API.
 
 ### OpenDJI commands, storage and acknowledgements
 
-Reviewed [analog_menu.c](../mods/mods/analog-menu/analog_menu.c) and
-[s2_sdr_daemon.c](../sdr/s2_sdr_daemon.c) against base `cf924f2`. OpenDJI uses
+Reviewed [analog_menu.c](../../mods/mods/analog-menu/analog_menu.c) and
+[s2_sdr_daemon.c](../../sdr/s2_sdr_daemon.c) at `6391212`. OpenDJI uses
 `/data/local/tmp/odji` by default. These are OpenDJI file contracts. They
 are distinct from DJI's media configuration.
 
 | Operation | Producer → consumer | Result |
 |---|---|---|
-| Save/load picture | `am_input` → `am_picture_action` in the same menu | Three versioned `picture-1.conf` through `picture-3.conf` files. Previously the menu sent `save-preset N` and `load-preset N` with no matching receiver found. |
-| Apply settings | `am_write_conf` → `analog.conf` → `am_settings_parse` on menu open | A valid preset changes only six picture fields. A failed preset load keeps the prior in-memory settings. No DJI settings store was changed. |
-| Record / gallery | `am_input` → `am_append_cmd` → `analog.cmd` | `record-toggle` and `open-gallery` are requests. The daemon parser at lines 2219–2547 implements neither. No matching consumer was found elsewhere in the checked source. |
-| Recording status | `write_analog_status` → `analog.status` → `am_status_parse` | The menu reads `recording`. The current daemon's status writer at lines 1047–1148 does not publish that field. Missing or invalid reports show UNKNOWN in statistics and TOGGLE on the recording row. A stale but valid file can still show the last reported state. |
+| Save/load picture | `am_input` → `am_append_cmd` | Three slot choices produce `save-preset N` and `load-preset N`. The current SDR daemon has no corresponding command handlers. Menu messages alone cannot confirm persistence. |
+| Apply settings | `am_write_conf` → `analog.conf` → `am_settings_parse` | The menu flushes and closes a temporary file before renaming it. This does not establish durability on power loss. |
+| Record / gallery | `am_input` → `am_append_cmd` → `analog.cmd` | No matching `record-toggle` or `open-gallery` handler was found in the reviewed SDR daemon. |
+| Recording status | `write_analog_status` → `analog.status` → `am_status_parse` | The menu initializes recording to zero and preserves the previous value when absent. The daemon omits this field. START or STOP may therefore reflect a default or an old value. |
 | Preview / capture | SDR daemon → canvas or capture data | `sdr-canvas.bin` and `sdr-canvas.shm` carry display pixels. The daemon's `capture` branch saves IQ samples. The menu's `analog-shot.ppm` is one still frame. None is a completed movie. |
 
 The missing steps for OpenDJI DVR are a confirmed source of the desired
@@ -126,6 +126,28 @@ cannot brick the boot medium by filling it. See
 [`earlynerd/second-sight`](https://github.com/earlynerd/second-sight) for a G3
 implementation of that approach.
 
+## Historical picture-slot implementation
+
+The earlier `n3-on-device-storage.md` in the [documentation at c27c543](https://github.com/LAP87/OpenDJI/tree/c27c5437934d34f22fd5c3caf79d50cf0c5248a7/docs)
+cited `cf924f2` as its review base. It described a separate menu variant.
+The current tree lacks `am_picture_action` and the associated slot tests.
+Keep the following results scoped to that report.
+
+- `am_input` called `am_picture_action` for three versioned files,
+  `picture-1.conf` through `picture-3.conf`. Loading a valid slot changed
+  six picture fields. A failed load preserved the previous in-memory values.
+  The implementation left the DJI settings store untouched.
+- The host tests covered all slots, fresh config reads, unrelated settings,
+  invalid input and failed replacement. The menu synced the staged file
+  before renaming it. Directory durability after power loss and permissions
+  on a physical N3 remained untested.
+- The report identified no consumer for record or gallery requests in the
+  daemon parser (lines 2219–2547) or elsewhere in the checked source.
+  Its status writer (lines 1047–1148) omitted `recording`. Missing or
+  invalid reports displayed UNKNOWN in statistics and TOGGLE on the menu
+  row. A stale valid report could retain the last state. Those line ranges
+  and labels refer to the earlier review only.
+
 ## Verification levels
 
 - **ADB file service** used an isolated directory under the OpenDJI data
@@ -133,10 +155,9 @@ implementation of that approach.
   SHA-256 after readback. The host decoded 60 frames of the two-second
   640×360 H.264 pattern. Temporary files were removed. The ADB shell was
   privileged. This proves neither a menu write nor SD access.
-- **Host menu tests** exercise all three slots, fresh config reads, unrelated
-  settings, invalid input and failed replacement. The menu syncs the staged
-  file and renames it locally. Directory durability across power loss and
-  app permissions on a physical N3 remain untested.
+- **Host menu tests** cover the record row for explicit on/off values.
+  Earlier notes about local picture-slot file tests belong to a different
+  implementation. Those tests are absent from this checkout.
 - **Stock DVR reference** is described in the [DJI Goggles N3 manual, section 5.4](https://dl.djicdn.com/downloads/DJI_Goggles_N3/DJI_Goggles_N3_User_Manual_en.pdf#page=20).
   On a supported pairing with Record With set to both aircraft and goggles,
   goggles save the live view to microSD when aircraft video recording starts.
@@ -146,7 +167,8 @@ For a controlled reference, use a short stationary stock recording without
 a USB data connection. Check playback on the goggles after stopping, then
 identify the new file by before/after comparison. Record the model, build,
 recording option, medium, file size, codec, duration and playback result.
-For the menu, save a distinct picture slot, close and reopen, reload, then
+For a menu build with local preset support, save a distinct picture slot,
+close and reopen, reload, then
 verify that only its six fields changed. Keep power-cycle retention as a
 separate result.
 
@@ -162,14 +184,18 @@ The archived Goggles 3 ZV902 1400 configuration agrees on storage and naming,
 but enables 3D recording and disables the stream sink. This is an archive
 comparison only. No live G3 was tested.
 
-Run the [offline comparator](../tools/media/compare_media_settings.py) on
-directories that already contain the five JSON files. The first is the
-baseline. Each changed file lists differing JSON fields. An empty field
-list for a changed file indicates byte differences with equal parsed values.
+The historical comparison used `tools/media/compare_media_settings.py`,
+a local comparator absent from this checkout. The flow index at `c27c543`
+identified the following functions in that local copy.
 
-```sh
-python3 -IB tools/media/compare_media_settings.py /path/to/0900/etc /path/to/1000/etc
-sh mods/mods/analog-menu/test_host.sh
-```
+- `describe(cfg)` (line 55) produced the card and G3 summaries.
+- `compare(folders)` (line 85) compared firmware configurations.
 
-See also [recovery and backup evidence](n3-recovery-evidence.md).
+To reproduce the method, compare SHA-256 digests of the five files per build first, then
+compare parsed JSON for each mismatched file. Whitespace or key order can
+change the digest without changing a value.
+
+The menu logic can be tested independently with
+`sh mods/mods/analog-menu/test_host.sh` from the repository root.
+
+See also [recovery and backup evidence](../root-and-security/n3-recovery-evidence.md).

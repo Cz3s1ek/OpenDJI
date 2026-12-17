@@ -33,7 +33,7 @@ BAND1_LAST_MHZ = 2599.5
 
 def nf_for(freq_mhz: float) -> int:
     if not (BAND1_FIRST_MHZ <= freq_mhz <= BAND1_LAST_MHZ):
-        raise SystemExit(f"{freq_mhz} MHz ligger utanför band 1 ({BAND1_FIRST_MHZ}-{BAND1_LAST_MHZ})")
+        raise SystemExit(f"{freq_mhz} MHz is outside band 1 ({BAND1_FIRST_MHZ}-{BAND1_LAST_MHZ})")
     return BAND1_FIRST_NF + int(round(freq_mhz - BAND1_FIRST_MHZ))
 
 
@@ -63,8 +63,8 @@ def cmd_plan(args) -> int:
         "nf_code": nf,
         "band_span_mhz": [BAND1_FIRST_MHZ, BAND1_LAST_MHZ],
         "step_mhz": 1.0,
-        "note": "NF-koden är bandtabellens kanalnummer; registret som programmatiskt väljer "
-                "band/NF på RXDFE är inte verifierat, så --run mäter den befintliga inställningen.",
+        "note": "NF is the channel number in the band table. The RXDFE band/NF selection register "
+                "remains unverified, so --run measures the current setting.",
     }, indent=2))
     return 0
 
@@ -72,11 +72,11 @@ def cmd_plan(args) -> int:
 def cmd_snapshot(_args) -> int:
     s = serial()
     if not s:
-        print("ingen adb-enhet")
+        print("No ADB device found")
         return 1
     node = shell("ls /data/local/tmp/die_probe 2>/dev/null").strip()
     if "die_probe" not in node:
-        print("ingen die_probe på enheten — hook-sessionen är inte uppe")
+        print("No die_probe on the device. The hook session is inactive.")
         return 1
     regs = {"DFE_0c": "5002000c", "DFE_10": "50020010", "DFE_24": "50020024",
             "RXDFE_CH0_50": "52081050", "RF_AFE_A010": "5211a010"}
@@ -91,10 +91,10 @@ def cmd_snapshot(_args) -> int:
 def cmd_run(args) -> int:
     s = serial()
     if not s:
-        print("ingen adb-enhet")
+        print("No ADB device found")
         return 1
     if "die_probe" not in shell("ls /data/local/tmp/die_probe 2>/dev/null"):
-        print("ingen die_probe på enheten — hook-sessionen är inte uppe")
+        print("No die_probe on the device. The hook session is inactive.")
         return 1
     nf = nf_for(args.freq)
     length = int(args.bytes)
@@ -102,12 +102,12 @@ def cmd_run(args) -> int:
     dst = pathlib.Path(args.out)
     dst.parent.mkdir(parents=True, exist_ok=True)
     dev_f = f"/data/local/tmp/odji_{dst.stem}.bin"
-    print(f"begär {args.freq} MHz (NF {nf}), {length} byte, cfg {cfg}")
+    print(f"Requesting {args.freq} MHz (NF {nf}), {length} bytes, cfg {cfg}")
     t0 = time.monotonic()
     out = shell(f"rm -f {dev_f}; DIE_PROBE_ALLOW_SEND=1 /data/local/tmp/die_probe med fbraw 'odji:iq 50020000 731d8000 {length:08x} {cfg}'")
-    print("  iq:", out.strip().splitlines()[-1] if out.strip() else "(tomt)")
+    print("  iq:", out.strip().splitlines()[-1] if out.strip() else "(empty)")
     grab = shell(f"rm -f {dev_f}; DIE_PROBE_ALLOW_SEND=1 /data/local/tmp/die_probe med fbraw 'odji:rd 731d8000 {length:08x}' {dev_f}")
-    print("  rd:", grab.strip().splitlines()[-1] if grab.strip() else "(tomt)")
+    print("  rd:", grab.strip().splitlines()[-1] if grab.strip() else "(empty)")
     adb("pull", dev_f, str(dst))
     dt = time.monotonic() - t0
     size = dst.stat().st_size if dst.exists() else 0
@@ -118,7 +118,7 @@ def cmd_run(args) -> int:
         "note": "capture of the currently programmed tuning; frequency not switched",
     }
     dst.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    print(f"  {size} byte -> {dst} ({dt:.2f}s)")
+    print(f"  {size} bytes -> {dst} ({dt:.2f}s)")
     if size and not args.no_analyse:
         subprocess.run([sys.executable, str(HERE / "rc_link_analyze.py"), str(dst),
                         "--fs", str(args.fs)], check=False)
@@ -128,7 +128,7 @@ def cmd_run(args) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--freq", type=float, default=2440.0, help="MHz (band 1, 2400.5-2599.5)")
-    ap.add_argument("--fs", type=float, default=30.72, help="MSPS per antenna for analysen")
+    ap.add_argument("--fs", type=float, default=30.72, help="MSPS per antenna for analysis")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("plan")
     sub.add_parser("snapshot")

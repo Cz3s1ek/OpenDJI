@@ -85,7 +85,8 @@ Outputs (local, not committed):
 /tmp/opencode/zv900/ghidra_out/<program>.decomp.c      # selected decompiled functions
 ```
 
-The reusable post-script is in [`tools/ghidra/ExportSummary.java`](../../tools/ghidra/ExportSummary.java).
+The bench used a local post-script, `tools/ghidra/ExportSummary.java`.
+The script is absent from this checkout. The command below records the original environment.
 The three input lists (`ghidra_host.list`, `ghidra_pigeon_key.list`,
 `ghidra_pigeon_rest.list`) and the raw commands are in the bench scratch area;
 the general form is:
@@ -131,7 +132,7 @@ paths but useless as an index. A second, complete pass was run over the same
 - every function is decompiled (not just the first N), body normalised
   (comments and whitespace stripped) and hashed with SHA-256
 - output: one row per function, `binary,addr,addr_hex,size,hash,name`
-- project: `/home/lenny/builds/ghidra-zv900/zv900index`, niced, ~2 h wall clock
+- project: `~/builds/ghidra-zv900/zv900index`, niced, ~2 h wall clock
 
 | Metric | Value |
 |---|---:|
@@ -146,7 +147,7 @@ Largest trees: `libLLVM.so` 23,882 functions, `libduml_fastrtps.so` 7,450,
 
 Published as
 [`findings/reversing/index/zv900-0105.csv.gz`](../reversing/index/zv900-0105.csv.gz)
-with the coverage table in [`findings/reversing/README.md`](../reversing/README.md).
+with the coverage table in [`findings/reversing/FUNCTION_INDEX.md`](../reversing/FUNCTION_INDEX.md).
 
 **Scope warning:** this index covers **one release tree**, the build on the
 bench unit (V01.05 / 10.00.70.96). It is not a per-release matrix: the public

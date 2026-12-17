@@ -167,7 +167,7 @@ def main(argv=None) -> int:
             matplotlib.use("Agg")
             import matplotlib.pyplot as plt
         except ModuleNotFoundError:
-            print("matplotlib saknas, hoppar över --png")
+            print("Matplotlib unavailable, skipping --png")
             return 0
         f, p = welch_spectrum(a2 if a2.size else a3)
         fig, ax = plt.subplots(2, 1, figsize=(11, 7))
@@ -180,7 +180,7 @@ def main(argv=None) -> int:
         ax[1].set_ylabel("|x|")
         fig.tight_layout()
         fig.savefig(args.png, dpi=110)
-        print(f"skrev {args.png}")
+        print(f"Wrote {args.png}")
     return 0
 
 

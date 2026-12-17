@@ -1,17 +1,18 @@
-# Termux-fältpaket — odji-mods från en telefon (N3)
+# Termux field kit — manage N3 mods from a phone with odji-mods
 
-> En Android-telefon med [Termux](https://termux.dev) (F-Droid-versionen, inte
-> Play Store) + USB-C OTG + N3-goggles. Ingen dator i fält.
+> Use an Android phone with [Termux](https://termux.dev) from F-Droid, a
+> USB-C OTG connection and N3 goggles. This guide assumes the F-Droid build
+> rather than the Play Store build. No computer is needed in the field.
 >
-> **Status: oprövat 2026-12-06.** Ingen telefon har kört detta mot en N3 ännu.
-> Det som är känt ligger i [README-manager.md](README-manager.md); allt nedan
-> märkt **UNVERIFIED** måste bekräftas på hårdvara innan det kallas en
-> procedur.
+> **UNVERIFIED as of 2026-12-06.** Nobody has tested this workflow with a
+> phone and N3 goggles yet. [README-manager.md](README-manager.md) covers
+> known behavior. Each item marked **UNVERIFIED** needs hardware testing
+> before it can become a confirmed procedure.
 
-## Engångsuppsättning (hemma, en gång)
+## One-time setup at home
 
-Klistra in hela blocket i Termux. Det installerar bara verktygen och klonar
-repot — det skriver inget till goggles.
+Paste this block into Termux to install the tools and clone the repository.
+It makes no changes to the goggles.
 
 ```bash
 pkg update -y && pkg install -y python git android-tools
@@ -19,85 +20,88 @@ git clone <repo-url> ~/OpenDJI
 cd ~/OpenDJI
 ```
 
-Byggda `.so`-filer finns **inte** i git (samma regel som resten av repot).
-Gör ett av två val:
+As elsewhere in the repository, Git excludes compiled `.so` files.
+Choose one of the following options.
 
-- **A (rekommenderat):** bygg på datorn med `make docker` i `mods/`, kopiera
-  sedan `mods/build/` till telefonen (t.ex. via `adb push` till
-  `/sdcard/Download/odji-build` och `termux-setup-storage` + `cp`), eller
-- **B:** kör `odji_ctl.py install` från datorn över USB; telefonen behövs då
-  bara för `apply`/`start`/`logs`.
+- **A (recommended)** — Run `make docker` in `mods/` on a computer and copy
+  `mods/build/` to the phone. For example, use `adb push` to transfer it to
+  `/sdcard/Download/odji-build`, then use `termux-setup-storage` and `cp`.
+- **B** — Run `odji_ctl.py install` from the computer over USB. You only
+  need the phone for `apply`, `start` and `logs`.
 
-Utan `mods/build/` fungerar alla läsande kommandon, men `install --apply`
-vägrar — det är avsiktligt.
+All read-only commands work without `mods/build/`. By design, `install --apply`
+refuses to proceed without it.
 
-## Fältstart (varje session)
+## Start each field session
 
 ```bash
 cd ~/OpenDJI
 
-# 1. Kabel + behörighet. Godkänn USB-dialogen på telefonen.
-adb devices                       # exakt en rad i state "device"
-adb shell id                      # måste visa uid=0(root)
+# 1. Connect the cable and approve the USB permission prompt on the phone.
+adb devices                       # exactly one entry in state "device"
+adb shell id                      # must show uid=0(root)
 
-# 2. Läsande kontroll. Fungerar även utan goggles (list).
+# 2. Run read-only checks. The list command also works without goggles.
 python3 mods/host/odji_ctl.py doctor
 python3 mods/host/odji_ctl.py list
 python3 mods/host/odji_ctl.py apply --dry-run
 
-# 3. Skriv bara det som behövs. Allt är torrkörning utan --apply.
+# 3. Write only what you need. Without --apply, changes are dry runs.
 python3 mods/host/odji_ctl.py apply --apply
 python3 mods/host/odji_ctl.py status
 python3 mods/host/odji_ctl.py start --apply
 python3 mods/host/odji_ctl.py logs --lines 40
 ```
 
-`apply --apply` skriver bara under `/data/local/tmp/odji`. `install --apply`
-skriver `/vendor` via den tvådomänsprocedur som redan finns i
-`tools/vendor_push.py` (su remountar, `dji_services` skriver, su verifierar).
-Den delen är **UNVERIFIED från Termux** — se benchlistan.
+`apply --apply` writes only under `/data/local/tmp/odji`. For writes to
+`/vendor`, `install --apply` uses the existing two-domain procedure in
+`tools/vendor_push.py`. The `su` domain handles the remount and verification,
+and `dji_services` performs the write. This remains **UNVERIFIED in Termux**.
+See the bench checklist below.
 
-Kill switch och återgång till stock:
+Use the kill switch to return to stock behavior.
 
 ```bash
 python3 mods/host/odji_ctl.py stop --apply
 ```
 
-## Persistens över reboot (endast efter att sessionen fungerar)
+## Persistence across reboots
+
+Only proceed after a successful session.
 
 ```bash
 python3 mods/host/odji_ctl.py install-persist --apply
-# läs blocket kommandot skriver ut; starta sedan om goggles med strömbrytaren
-# (adb reboot fungerar inte från su på N3).
+# Read the block printed by the command, then power-cycle the goggles
+# with the power button. On N3, adb reboot fails from su.
 adb shell cat /data/local/tmp/odji/agent.log
 
-# ta bort exakt samma block:
+# Remove the same block.
 python3 mods/host/odji_ctl.py uninstall-persist --apply
 ```
 
-`install-persist` lägger en avgränsad rad i `/data/dji/boot-adb.sh`, tar
-backup till `boot-adb.sh.odji-manager-bak` och verifierar med `sh -n`.
-Runtime-stopp utan att avinstallera: `touch /data/local/tmp/odji/persist-off`
-(invers: `rm` samma fil). Detaljer och exakt block:
-[README-manager.md#boot-hook](README-manager.md#boot-hook-exactly-what-install-persist-writes).
+`install-persist` adds a delimited line to `/data/dji/boot-adb.sh`, backs up
+the script to `boot-adb.sh.odji-manager-bak` and checks syntax with `sh -n`.
+To disable persistence without uninstalling it, use
+`touch /data/local/tmp/odji/persist-off`. Remove that file with `rm` to
+re-enable it. See the [exact boot hook](README-manager.md#boot-hook-exactly-what-install-persist-writes).
 
-## Vad som är UNVERIFIED från Termux
+## Termux bench checklist — all items UNVERIFIED
 
-| # | Påstående | Hur det verifieras |
+| # | Claim | How to verify |
 |---|---|---|
-| 1 | Termux-adb når goggles över OTG utan extra libusb | `adb devices` visar en enhet i `device` |
-| 2 | Termux kan läsa `/data/local/tmp/odji` och köra `apply --apply` | `status` visar rätt intent/markörer |
-| 3 | Tvådomäns-push av `.so` fungerar från telefonens root-adb | `install <id> --apply` + `md5sum` |
-| 4 | Session-start från telefonens adb-domän ger renderande UI | `frames` + bild; annars `stop --apply` |
-| 5 | Boot-hooken överlever en riktig power-cycle | `agent.log` + `status` efter omstart |
-| 6 | OTG-porten levererar ström (N3 saknar battery-sysfs) | USB-strömmätare; annars går N3 på batteri |
+| 1 | Termux ADB reaches the goggles over OTG without an extra libusb installation | `adb devices` shows one entry in state `device` |
+| 2 | Termux can read `/data/local/tmp/odji` and run `apply --apply` | `status` shows the expected intent and markers |
+| 3 | The two-domain transfer of a `.so` works from the phone via root ADB | Check `install <id> --apply` and `md5sum` |
+| 4 | The UI renders when the session starts from the phone's ADB domain | Check `frames` and the display. If rendering fails, use `stop --apply` |
+| 5 | The boot hook survives a full power cycle | Check `agent.log` and `status` after restart |
+| 6 | The OTG port supplies power (N3 lacks battery sysfs entries) | Check with a USB power meter. Otherwise the N3 runs on battery |
 
-Ett negativt resultat bokförs scoped: metod, enhet, fw och datum — inte som
-“det går inte” (AGENTS.md §1.2).
+Record the method, device, firmware and date for each negative result.
+Limit conclusions to the tested conditions (AGENTS.md §1.2).
 
-## Gränser
+## Limits
 
-Endast egen hårdvara, mottagning only. Inga `/system`-skrivningar, ingen
-flashing, inga blockdevices. Kill switch (`DISABLED`) och crash-guarden gäller
-även från telefonen. Detta paket är ett skal över samma kommandon som
-desktop-versionen — inte en separat skrivyta.
+Use only your own hardware for receive-only work. Do not write to `/system`,
+flash firmware or access block devices. The `DISABLED` kill switch and crash
+guard still apply on the phone. This kit wraps the desktop commands and
+uses the same write paths.

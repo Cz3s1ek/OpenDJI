@@ -341,9 +341,16 @@ mean absolute luma difference between consecutive fields is 34–48 levels, and
 the average shows no stable structure. `snr_db=0` agrees. Tuning to an empty
 frequency (5800 MHz) drops the lock as it should (`hsync` 100 → 11,
 `cvbs` 1 → 0, `signal_db` −68), so the detector is reacting to the signal at
-5865 — that signal is the ESP32-C5 `rfprobe` wideband noise source from
-`esp32-c5-test-vtx.md`, not a CVBS transmitter. The PAL flywheel locks onto the
-line-rate periodicity in that noise and renders it.
+5865 MHz. The ESP32-C5 `rfprobe` produced wideband noise with line-rate
+periodicity. The PAL flywheel locked to that pattern without recovering
+a CVBS picture.
+
+**Historical source identification.** The [earlier findings catalog](https://github.com/LAP87/OpenDJI/blob/c27c5437934d34f22fd5c3caf79d50cf0c5248a7/findings/README.md)
+records a separate G3 observation at `5865 MHz` and `-42 dBm` using a XIAO
+ESP32-C5 with `esp-sdr-zephyr` and `rfprobe`. It identifies the app image
+offset as `0x2000` and the test pattern as `probe tx paint`. The catalog's
+`esp32-c5-test-vtx.md` and `tools/esp-c5-vtx/` were absent from the cited
+tree. The reported level belongs to that observation only.
 
 Two consequences:
 
@@ -372,7 +379,7 @@ Two bench findings came out of the same run.
 
 ### 13.1 Co-channel test transmitter
 
-The ESP32-C5 `rfprobe` (§`esp32-c5-test-vtx.md`) was still powered and painting
+The ESP32-C5 `rfprobe` (§12) was still powered and painting
 on 5865 MHz. With it on, the PAL picture carried a stable diagonal
 checkerboard; unplugging it removed that pattern and left only ordinary snow.
 Any future OTA measurement must have the C5 unplugged, or run on another
@@ -597,49 +604,9 @@ also does not help.
 
 ## 17. Gap-tolerant flywheel: first attempt, offline (2026-12-11)
 
-> **Superseded:** the first TEST20 compared two effectively contiguous feeds
-> and indexed interleaved IQ incorrectly. See [the corrected offline experiment](dump-engine-decimation.md).
-
-Motivation (§16): a window is 4 ms of signal every ~60 ms, so only the ~1-in-5
-windows that contain a V-sync contribute; the rest stage their ~62 lines and drop
-them at the next reset. If the row stayed known across the gap, every window
-would land on its real rows.
-
-Change under test: `fm_cvbs_set_gap(d, missing_samples)` — the demod advances
-`cur_line` by `missing / nom_line_samples` and keeps `line_unplaced = 0`, so the
-next window writes straight into the framebuffer. The daemon can derive
-`missing_samples` from the wall-clock gap between windows.
-
-New offline harness **TEST20** feeds the synthetic PAL generator in 4 ms
-windows with 57 ms of missing samples (57, not 60, so the slice drifts instead
-of hitting the same three-field phase every time) and compares four feeds:
-
-| Feed | windows | rows written | best field PSNR |
-|---|---:|---:|---:|
-| reset (current behaviour) | 14 | 0 | 7.32 dB |
-| gap-aware | 14 | 0 | 7.32 dB |
-| continuous (control) | 1 | 288 | 21.69 dB |
-| 4 ms chunks, **no** gap (control) | 199 | 219 | 5.23 dB |
-
-Three things came out of it:
-
-1. **The naive prediction does not help yet** — gap-aware and reset are
-   identical (7.32 dB best field). Keeping the row is not sufficient on its own.
-2. **The harness metric was wrong at first.** The final framebuffer belongs to a
-   field that ends mid-window, so comparing it measures interpolation, not
-   decoding. Even the "best field" snapshot still reports 0 for the control
-   feeds, so the harness itself needs a field-boundary-aware snapshot before its
-   numbers can be trusted.
-3. **The likely real obstacle is the interlaced half-line offset.** A PAL field
-   is 312.5 lines, and the decoder counts whole lines with `cur_line % 312`. A
-   half-line per field cannot be represented, so a line count carried across
-   several fields accumulates a half-line error per field — exactly the kind of
-   drift that would keep rows from landing where they belong. The fix needs
-   half-line units (625 per frame) or a V-sync re-anchor whenever one is in the
-   window.
-
-**Status:** superseded by §17.1 — the API is now enabled on the `host16` route.
-TEST20 is informational (it prints, it does not fail CI).
+The [first attempt](../../archive/findings/test20-2026-12-11.md) indexed
+interleaved IQ incorrectly. Use [Corrected TEST20](rx-timing.md#corrected-test20)
+for the revised method and result. The subsequent G3 trials follow below.
 
 ### 17.1 No-skip intake enabled on `host16`, live-verified on G3 (2026-12-15)
 

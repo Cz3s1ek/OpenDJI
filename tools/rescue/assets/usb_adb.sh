@@ -30,8 +30,8 @@ echo "=== $(date) usb_adb v2 start (uptime $(cut -d. -f1 /proc/uptime)s) ===" >>
 setprop service.adb.root 1
 setprop service.adb.tcp.port 5555
 
-# 0) already up? Skippas med "force" (bootets första fyring: properties kan
-#    säga adb medan gadgen aldrig re-enumererats -> hosten saknar adb-interface).
+# 0) Already up? "force" skips this check on the first run after boot.
+#    Properties may report adb before the host sees the interface again.
 FORCE=0
 [ "$1" = "force" ] && FORCE=1
 st=$(getprop init.svc.adbd)
@@ -41,9 +41,9 @@ if [ "$FORCE" = "0" ] && [ "$st" = "running" ] && [ "$us" = "$USBADB" ] && [ -e 
     exit 0
 fi
 
-# 1) UDC-cykel: init relänkar bara gadgen när configen avbindits först.
-#    (Observerat 2026-11-30: enbart setprop => deskriptorerna på bussen
-#    uppdateras INTE och adb-interfacet saknas på hosten.)
+# 1) UDC cycle. Init relinks the gadget only after the configuration unbinds.
+#    On 2026-11-30, setprop alone left the bus descriptors unchanged
+#    and the host still lacked the adb interface.
 setprop sys.usb.config none
 sleep 1
 setprop sys.usb.config "$USBADB"

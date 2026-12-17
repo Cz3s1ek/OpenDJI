@@ -1,0 +1,4 @@
+model,link_generation,baseband_msps,fft,scs_khz,active_subcarriers,active_bins,zc_structure,zc_length,zc_root,cp_samples,modulations,source
+Air 2S,O3,30.72,2048,15,"-600..+600",1201,dual_comb_even_odd,601,estimated_per_branch,144/160,"QPSK;64QAM",huangjiansheng321-cloud/dji-drone-ocusync-research
+Air 3S,O4,30.72,1024,30,"-300..+300",601,single_zc,601,330,72/88,"QPSK;64QAM",huangjiansheng321-cloud/dji-drone-ocusync-research
+Mini 5 Pro,O4+,30.72,2048,15,"-600..+600",1201,multi_zc,1201,232,144/160,"QPSK;64QAM",huangjiansheng321-cloud/dji-drone-ocusync-research

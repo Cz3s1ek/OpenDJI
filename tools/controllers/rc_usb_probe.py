@@ -16,7 +16,7 @@ What it does, in increasing depth:
 
 Needs pyusb:  python3 -m venv ~/venvs/dji-rc && ~/venvs/dji-rc/bin/pip install pyusb
 
-Notes from public reverse-engineering (see docs/rc-and-motion-usb.md):
+Notes from public reverse-engineering (see docs/guides/rc-and-motion-usb.md):
   * RC 2 (rc331, QCS5430) enumerates as 2ca3:1021 with IF0 vendor bulk
     (subclass 0x43) carrying DUML, IF1 MTP, IF2 ADB that stays offline.
   * RM-series smart controllers enumerate as 2ca3:1023 and also carry DUML on
@@ -58,7 +58,7 @@ def _usb():
         import usb.core
         import usb.util
     except ModuleNotFoundError:
-        sys.exit("pyusb saknas: python3 -m venv ~/venvs/dji-rc && ~/venvs/dji-rc/bin/pip install pyusb")
+        sys.exit("PyUSB is missing: python3 -m venv ~/venvs/dji-rc && ~/venvs/dji-rc/bin/pip install pyusb")
     return usb.core, usb.util
 
 
@@ -67,10 +67,10 @@ def cmd_list(_args) -> int:
     core, util = _usb()
     devs = list(core.find(find_all=True, idVendor=VID_DJI))
     if not devs:
-        print("Inga DJI-enheter på USB (VID 2ca3).")
+        print("No DJI devices found on USB (VID 2ca3).")
         return 1
     for d in devs:
-        name = KNOWN.get(d.idProduct, "okänd")
+        name = KNOWN.get(d.idProduct, "unknown")
         print(f"\n{d.idVendor:04x}:{d.idProduct:04x}  {name}")
         for attr in ("manufacturer", "product", "serial_number"):
             try:
@@ -124,7 +124,7 @@ def open_device(pid: int | None, iface: int | None, timeout_ms: int):
         kwargs["idProduct"] = pid
     devs = list(core.find(find_all=True, **kwargs))
     if not devs:
-        sys.exit("ingen enhet hittad")
+        sys.exit("No device found")
     dev = devs[0]
     try:
         dev.set_configuration()
@@ -132,12 +132,12 @@ def open_device(pid: int | None, iface: int | None, timeout_ms: int):
         pass
     picked = pick_interface(dev, iface)
     if not picked:
-        sys.exit("hittade ingen vendor-bulk-interface (prova --iface N)")
+        sys.exit("No vendor bulk interface found (try --iface N)")
     num, ep_out, ep_in = picked
     try:
         util.claim_interface(dev, num)
     except Exception as exc:
-        sys.exit(f"kunde inte ta interface {num}: {exc}")
+        sys.exit(f"Could not claim interface {num}: {exc}")
     dev.default_timeout = timeout_ms
     return dev, num, ep_out, ep_in
 
@@ -148,7 +148,7 @@ SEQ = [0]
 
 def send_frame(dev, ep_out: int, receiver: int, cs: int, ci: int, payload: bytes = b"") -> bytes:
     if encode is None:
-        sys.exit("DUML-biblioteket saknas (tools/duml)")
+        sys.exit("DUML library missing (tools/duml)")
     SEQ[0] = (SEQ[0] + 1) & 0xFFFF
     fr = Frame(sender=0x0A, receiver=receiver, seq=SEQ[0], cmd_type=0x40,
                cmd_set=cs, cmd_id=ci, payload=payload)
@@ -192,7 +192,7 @@ def read_for(dev, ep_in: int, seconds: float, sink=None, quiet=False) -> list:
 
 def cmd_duml(args) -> int:
     dev, num, ep_out, ep_in = open_device(args.pid, args.iface, args.timeout)
-    print(f"enhet {dev.idVendor:04x}:{dev.idProduct:04x} {KNOWN.get(dev.idProduct, '')} IF{num}")
+    print(f"Device {dev.idVendor:04x}:{dev.idProduct:04x} {KNOWN.get(dev.idProduct, '')} IF{num}")
     probes = [
         ("handshake", 0x00, 0x00, b""),
         ("get version", 0x00, 0x01, b""),
@@ -205,18 +205,18 @@ def cmd_duml(args) -> int:
         try:
             send_frame(dev, ep_out, args.target, cs, ci, payload)
         except Exception as exc:
-            print(f"  write misslyckades: {exc}")
+            print(f"  Write failed: {exc}")
             continue
         frames = read_for(dev, ep_in, args.wait)
         if not frames:
-            print("  (inget svar)")
+            print("  (no response)")
         print()
     return 0
 
 
 def cmd_listen(args) -> int:
     dev, num, ep_out, ep_in = open_device(args.pid, args.iface, args.timeout)
-    print(f"lyssnar {args.seconds:.0f}s på IF{num} ...")
+    print(f"Listening for {args.seconds:.0f}s on IF{num} ...")
     sink = open(args.out, "w", encoding="utf-8") if args.out else None
     try:
         frames = read_for(dev, ep_in, args.seconds, sink=sink)
@@ -236,7 +236,7 @@ def cmd_raw(args) -> int:
     dev, num, ep_out, ep_in = open_device(args.pid, args.iface, args.timeout)
     out = pathlib.Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    print(f"dumpar IF{num} i {args.seconds:.0f}s till {out}")
+    print(f"Dumping IF{num} for {args.seconds:.0f}s to {out}")
     deadline = time.monotonic() + args.seconds
     total = 0
     with out.open("wb") as fh, out.with_suffix(".jsonl").open("w", encoding="utf-8") as meta:
@@ -251,13 +251,13 @@ def cmd_raw(args) -> int:
             fh.write(data)
             meta.write(json.dumps({"t": round(time.time(), 6), "len": len(data)}) + "\n")
             total += len(data)
-    print(f"{total} byte")
+    print(f"{total} bytes")
     return 0
 
 
 def cmd_selftest(_args) -> int:
     if encode is None:
-        print("DUML-biblioteket saknas")
+        print("DUML library missing")
         return 1
     fr = Frame(sender=0x0A, receiver=0x0D, seq=0x1234, cmd_type=0x40,
                cmd_set=0x00, cmd_id=0x01, payload=b"")
@@ -270,13 +270,13 @@ def cmd_selftest(_args) -> int:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--pid", type=lambda v: int(v, 0), default=None, help="USB PID (default: första 2ca3-enheten)")
-    p.add_argument("--iface", type=int, default=None, help="interface-nummer (default: första vendor-interface)")
-    p.add_argument("--target", type=lambda v: int(v, 0), default=0x0D, help="DUML-mottagare (0x0D = RC)")
-    p.add_argument("--timeout", type=int, default=1000, help="USB-timeout i ms")
+    p.add_argument("--pid", type=lambda v: int(v, 0), default=None, help="USB PID (default: first 2ca3 device)")
+    p.add_argument("--iface", type=int, default=None, help="interface number (default: first vendor interface)")
+    p.add_argument("--target", type=lambda v: int(v, 0), default=0x0D, help="DUML recipient (0x0D = RC)")
+    p.add_argument("--timeout", type=int, default=1000, help="USB timeout in ms")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("list")
-    d = sub.add_parser("duml"); d.add_argument("--wait", type=float, default=1.0, help="väntetid per kommando")
+    d = sub.add_parser("duml"); d.add_argument("--wait", type=float, default=1.0, help="wait time per command")
     ls = sub.add_parser("listen"); ls.add_argument("seconds", type=float); ls.add_argument("--out")
     rw = sub.add_parser("raw"); rw.add_argument("seconds", type=float); rw.add_argument("--out", required=True)
     sub.add_parser("selftest")

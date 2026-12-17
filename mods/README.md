@@ -1,6 +1,6 @@
 # odji-mods — On-Device Mod Framework for DJI Goggles 2 / Goggles 3 / Goggles N3
 
-For G2, see the [VIDEO0 display mod](mods/g2-video0/README.md) and [analog video bench guide](../docs/g2-analog.md).
+For G2, see the [VIDEO0 display mod](mods/g2-video0/README.md) and [analog video bench guide](../docs/guides/g2-analog.md).
 
 > **Status:** Active MIT-licensed mod framework (`libodji_loader.so` + UI/SDR
 > mods) built with Android NDK r27c (API 28, bionic). Zero DJI vendor code or
@@ -54,6 +54,41 @@ mods/host/*.py                                /data/local/tmp/odji/ (or /vendor/
 > **Bionic API 28 constraint:** An `LD_PRELOAD`ed `.so` that references
 > `stdio`/`pthread`/`dirent` symbols can deadlock `dji_glasses` at startup
 > (`futex_wait`). Keep early byte-stream hooks 100% syscall-based.
+
+## Mod catalog
+
+The table links to modules with individual guides.
+
+| Mod | What it does |
+|---|---|
+| [`analog-menu`](mods/analog-menu/README.md) | ODJI settings UI: DIGITAL ↔ ANALOG, band grid, sounds, backgrounds, themes |
+| [`sdr-view`](mods/sdr-view/README.md) | Live Sparrow2 RF spectrum / waterfall / analog video overlay |
+| [`display-hook`](mods/display-hook/README.md) | Pass-through interposition & repush for `duss_hal_display_push_frame` |
+| [`menu-inject`](mods/menu-inject/README.md) | Native "ODJI" row in DJI's left sidebar (fw 0900) |
+| [`input-guard`](mods/input-guard/README.md) | Mutes stock EW input while the overlay is open |
+| [`overlay-panel`](mods/overlay-panel/README.md) | On-screen status window (N3) |
+| [`g2-video0`](mods/g2-video0/README.md) | Direct `VIDEO0` hardware-plane renderer for Goggles 2 (`ZV900`) |
+| [`sounds`](mods/sounds/README.md) | Mutable buzzer policy (off / UI-only / all) |
+| [`buzzer-mute`](mods/buzzer-mute/README.md) | Silence the N3 PWM button beeps |
+| [`background`](mods/background/README.md) | Moddable home background & screensaver |
+| [`clip-poll`](mods/clip-poll/README.md) | Answers DJI's 1 Hz O4 background-clip query from cache in analog |
+| [`capture`](mods/capture/README.md) | Live 1920×1080 ARGB screenshot |
+| [`pc-display`](mods/pc-display/README.md) | PC → N3 H.264 receiver + OMX tunnel |
+| [`compositor-hook`](mods/compositor-hook/README.md) | DJI compositor postprocess callback |
+| [`hdvt-channel`](mods/hdvt-channel/README.md) | Observe/seed the HdvtManager channel list |
+| [`wms-bitrate`](mods/wms-bitrate/README.md) | Air-link port/bitrate control (WMS) |
+| [`wms-probe`](mods/wms-probe/README.md) | Read-only dump of the WMS software link table |
+
+### Module directories without individual guides
+
+These entries describe repository coverage. Their inclusion does not establish
+device compatibility or test status.
+
+[`duml-probe`](mods/duml-probe/) · [`duss-probe`](mods/duss-probe/) · [`ftp-creds-watch`](mods/ftp-creds-watch/) · [`memfd-probe`](mods/memfd-probe/) · [`mount-test`](mods/mount-test/) · [`resource-redirect`](mods/resource-redirect/) · [`sdr-status`](mods/sdr-status/) · [`usb-adb-toggle`](mods/usb-adb-toggle/) · [`vendor-test`](mods/vendor-test/)
+
+### Host tools
+
+[`host/README-manager.md`](host/README-manager.md) (one control plane for list/enable/install/start), [`host/termux-field.md`](host/termux-field.md) (field package from a phone), [`host/ELF-VALIDATION.md`](host/ELF-VALIDATION.md) (offline ELF validation before install).
 
 ## Layout
 

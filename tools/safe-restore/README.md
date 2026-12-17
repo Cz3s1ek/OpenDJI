@@ -3,7 +3,7 @@
 The goggles have **no recovery partition**, and the highest-risk brick vectors
 are `mmcblk0boot0`/`boot1` (LK+TOS, 4 MiB outside GPT), `env` (A/B slot state,
 UNR0-KV 16 MiB), and the `system`/`vendor` A/B slots (see
-[bootchain-ab-and-recovery.md](../../findings/root-and-security/bootchain-ab-and-recovery.md)).
+[bootchain-ab-and-recovery.md](../../findings/root-and-security/lk-boot-and-slot-fallback.md#boot-chain-overview)).
 `safe_restore.py` provides (1) read-only, double-verified partition backups and
 (2) multi-gated restores designed to prevent accidental bricks.
 

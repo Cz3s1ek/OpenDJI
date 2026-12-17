@@ -20,7 +20,7 @@ Source: the DankDroneDownloader web catalog (`https://www.dankdronedownloader.co
 | `01.10.0000` | Other | `V01.10.0000_zv900_dji_system.bin` | 231843840 | `F68AC8D9CDD0C68D53B3A7CD957371CF83010E0B962B096ACD0B9F029F746CBC` |
 | `01.13.0000` | Other | `V01.13.0000_zv900_dji_system.bin` | 232724480 | `AB3B21A28CD1449DCEF306854539B36ECCB21D240DE5FE05B3B0A63D3BD8D175` |
 
-Bench copy: `/home/lenny/dji-firmware/zv900/` (2.3 GiB) with `manifest.tsv`. The packages are not part of the repository.
+Bench copy: `~/dji-firmware/zv900/` (2.3 GiB) with `manifest.tsv`. The packages are not part of the repository.
 
 ## Notes
 
@@ -85,16 +85,16 @@ has not been tested. Do not attempt a downgrade on the loaner; a sacrificial
 unit or a full backup/recovery plan plus a read-only RPMB/update-engine study
 is required first.
 
-## Community A/B rollback (Mad's Tech) — applicability
+## A/B slot recovery and rollback limits
 
-The community repair trick "downgrade to the factory/lowest visible build in DJI
-Assistant, then upgrade back to the highest" is a real A/B rewrite: the updater
-writes the **inactive** slot, marks it bootable, switches, and the second pass
-rewrites the other slot. It can repair corrupted `system`/`vendor`/`normal`
-copies as long as the bootloader and update engine still run. It does **not**
-bypass the RPMB anti-rollback TEE.
+Two successful DJI Assistant updates with a slot switch between them can
+rewrite both copies of `system`, `vendor` and `normal`. The proposed sequence
+uses the lowest available build followed by the highest. It depends on a
+working bootloader and update engine, and both packages must pass the
+device's version checks. This recovery sequence remains unverified on the
+tested unit.
 
-ZV900 matches that mechanism:
+### Evidence on ZV900
 
 - `dji_update_engine` has `[AB_OTA] current on slot %d and boot %d`,
   `[AB_OTA] Success switch to slot %d and boot partition %d !`,
@@ -112,20 +112,19 @@ ZV900 matches that mechanism:
   A/B design should keep the old slot bootable on a failed update, but a bad
   bootloader/env write is not covered by that fallback.
 
-**Community evidence (Mad's Tech, 2026-12):** he reports having flashed the
-ZV900 firmware set up and down while hunting holes, and that one does not get
-stuck on a higher version. Our package data is consistent with that: every
-public package is `antirollback="0"` / `enforce="0"` and the main `IM*H`
-`anti_version=0`, so the version gate appears open. The remaining risk is a
-different one: power loss during an inactive-slot/bootloader/env write, or a
-DJI Assistant failure on a rooted unit — not an anti-rollback lock. Treat the
-version gate as open; treat the brick vectors as separate.
+### What remains unverified
 
-**Recommendation:** on the loaner, take a full `safe_restore` kit and verify it
-before any rollback; use the normal DJI Assistant update path (not manual
-`fastboot`/`boot0`/`env` writes) and a stable charger. The unit is currently
-healthy and already rooted, and the Pigeon LK path is live, so a downgrade is
-not required for the current SDR work.
+A December 2026 report described updates in both directions. No device log,
+version sequence or RPMB reading accompanies that report here. The package
+flags alone cannot establish that this unit accepts a downgrade. Power loss
+during a slot, bootloader or environment write and a failed DJI Assistant
+update on a modified device are separate recovery risks.
+
+The loan unit was healthy, with working root access and a live Pigeon LK
+path. The SDR study required no rollback. Keep the existing restriction on
+downgrade tests. Any recovery plan should include a verified `safe_restore`
+backup, stable power and the supported DJI Assistant update path. Manual
+writes to `fastboot`, `boot0` or `env` fall outside that plan.
 
 ---
 
@@ -152,14 +151,14 @@ with `-u -k PRAK-2020-01 -k <UFIE>`:
 All six also fail the RSA head-signature check (expected: `PRAK-2020-01` is a
 different key family). `01.13.0000` is `PRAK`/`UFIE` as well.
 
-**Consequence:** the AP rootfs (`dji_glasses`, `libew_gls.so`,
-`libdji_display.so`, `libwlm*`, `app_liveview_pipe.json`,
-`zv90x_gui_disp.json`, `recorder_cfg.json`) **cannot be extracted from the
-public packages**. The only sources are (a) the unit itself, or (b) a future
-UFIE key leak. The guarded read-only puller for the display set is
-[`tools/g2/pull_display.sh`](../../tools/g2/pull_display.sh); it refuses to run
-while the Pigeon die is under manual control (`dji.sdrs_agent_service=0`, or
-BootROM `2ca3:0040` / LK `18d1:d00d` present).
+**Scope of the result.** The tested keys did not yield a verified AP
+rootfs from the public packages. The display study used files from the
+device, including `dji_glasses`, `libew_gls.so`, `libdji_display.so`,
+`libwlm*`, `app_liveview_pipe.json`, `zv90x_gui_disp.json` and
+`recorder_cfg.json`. The bench report describes a local read-only helper,
+`tools/g2/pull_display.sh`, absent from this checkout. Its reported guards
+excluded manual Pigeon control (`dji.sdrs_agent_service=0`, BootROM
+`2ca3:0040` or LK `18d1:d00d` present).
 
 This also means the Pigeon images we decrypted (`normal.img`, `cp.img`,
 `info.img`) came from the unit's `/vendor/modem_firmware/pigeon/`, not from the

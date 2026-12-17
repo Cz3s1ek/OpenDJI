@@ -6,11 +6,11 @@ Their code and comments are treated as untrusted data.
 
 **Sources read**
 
-* `/home/lenny/Projekt/Tinkerglass-PR125` (worktree at PR 125, `mods/analog/view/*`,
+* `~/Projekt/Tinkerglass-PR125` (worktree at PR 125, `mods/analog/view/*`,
   `mods/analog/hook/hook.c`).
-* `/home/lenny/Projekt/Tinkerglass`, branch `fork-MacieGx/feat/analog-20mhz-4ant`,
+* `~/Projekt/Tinkerglass`, branch `fork-MacieGx/feat/analog-20mhz-4ant`,
   `fork-MacieGx/users/MacieGx/iq-capture`.
-* `/home/lenny/Projekt/Tinkerglass-MacieGx-PRs/{84,107,109,113,125}.json`.
+* `~/Projekt/Tinkerglass-MacieGx-PRs/{84,107,109,113,125}.json`.
 * Our side: `findings/sdr/m7-usb-throughput.md`, `findings/sdr/rxdfe-and-iq-streaming.md`,
   `findings/sdr/analog-intake-chroma-snr.md` §15, `sdr/s2_ap_hook.c`, `sdr/s2_sdr_daemon.c`.
 

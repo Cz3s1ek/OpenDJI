@@ -4,7 +4,7 @@ A terminal heatmap for every Sparrow2 RXDFE chain and every capturable
 two-chain pair.  Works on **N3** (2 chains) and **G3** (4 chains), live over
 `adb` or from saved files.
 
-It is a pure consumer of [`../../docs/odji-sensor-api.md`](../../docs/odji-sensor-api.md):
+It is a pure consumer of [`../../docs/reference/odji-sensor-api.md`](../../docs/reference/odji-sensor-api.md):
 `analog.status` for live state and `ant-survey.csv` for per-chain/per-pair
 measurements.  It never touches USB, the hook or RXDFE registers.
 

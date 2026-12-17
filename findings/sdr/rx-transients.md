@@ -49,7 +49,7 @@ row age on a moving chart.
 
 ## External reference
 
-[MacieGx, Tinkerglass PR 125](https://github.com/tinkerglass-org/tinkerglass/pull/125)
+[Tinkerglass PR 125](https://github.com/tinkerglass-org/tinkerglass/pull/125)
 at `4038b726` reports clipping ending after 2 ms in two power-on trials,
 versus 51 and 202 ms on main. These are the author's separate bench trials,
 not results of this simulation. That PR reports four receivers at 20 MHz;

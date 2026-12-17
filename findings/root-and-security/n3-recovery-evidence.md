@@ -9,7 +9,7 @@
 | Can the saved N3 kit be read? | Yes. Two host checks matched all 26 file sizes and SHA-256 values, 7,826,550,784 bytes in total. | Both checks used the same saved set and manifest. They do not prove source authenticity, current device state or successful boot. |
 | Has a partition write been read back on the bench? | Earlier project record `33d27a2` reports a rehearsal and two inactive images verified on N3 0900. | No internal storage writes were performed in the current review. |
 | Has an N3 with a failed application-processor boot returned to normal operation after recovery? | No complete case was identified in the project records reviewed. | A successful radio-subsystem recovery, successful hash comparison or recovered USB connection alone cannot establish this. |
-| Has privileged ADB returned after a physical power cycle? | Previous [case 2](../findings/root-and-security/rescue-matrix.md) reports a successful N3 bench observation. The earlier N3 notes identify build 29024 for firmware 01.00.0900. | No new boot or privilege changes in this review. Consecutive-cycle reliability, independent devices and later firmware remain unverified. |
+| Has privileged ADB returned after a physical power cycle? | Previous [case 2](rescue-matrix.md) reports a successful N3 bench observation. The earlier N3 notes identify build 29024 for firmware 01.00.0900. | No new boot or privilege changes in this review. Consecutive-cycle reliability, independent devices and later firmware remain unverified. |
 | Can a desktop write ordinary files to the card through the N3? | Yes, on one USB-exported exFAT volume. JSON and a data file survived unmount and remount. | This addresses host file I/O. It does not show whether an on-device app can open the same files or whether custom firmware is supported. |
 
 ## Saved kit
@@ -22,7 +22,7 @@ The kit was created with tool 2.0 on a ZV300, build 29024. The checks were an in
 | Recovery | 21 | All non-data targets |
 | All | 26 | Recovery set plus five single-read data snapshots in this kit |
 
-A live data snapshot may span multiple moments. Matching its saved hash does not establish a consistent filesystem state. A legacy manifest cannot establish whether a previous refresh was interrupted. The [backup guide](../tools/safe-restore/README.md) defines status and coverage for new runs.
+A live data snapshot may span multiple moments. Matching its saved hash does not establish a consistent filesystem state. A legacy manifest cannot establish whether a previous refresh was interrupted. The [backup guide](../../tools/safe-restore/README.md) defines status and coverage for new runs.
 
 ## Media experiment
 
@@ -37,18 +37,29 @@ A host remount is different from a physical unplug or power loss. The result is 
 
 For future profiles, limit the format to versioned, non-executable settings. An absent, truncated or unsupported profile should leave the last valid settings unchanged. Keep recordings separate from application data. A future test must identify the actual application and check its own permitted storage interface separately from host access.
 
-## Reproducing the host checks
+## Historical host checks
 
-From the repository root, the following commands use temporary files only.
-
-```sh
-python3 -IB tools/safe-restore/test_backup_integrity.py -v
-python3 -IB tools/safe-restore/safe_restore.py selftest
-```
+The original run used local helpers including `tools/safe-restore/test_backup_integrity.py`
+and `tools/safe-restore/media_roundtrip.py`. They are absent from this checkout. The following
+observations document that session only.
 
 All 16 integrity tests and the existing offline self-test passed on Linux with Python 3.14.10. Tests cover partial and empty runs, an interrupted copy, failed snapshot reads, stale local reuse, legacy manifests, corruption, missing images, selected coverage and ordinary file replacement.
 
-[media_roundtrip.py](../tools/safe-restore/media_roundtrip.py) accepts one existing writable directory. Its CLI runs the immediate test in a disposable subdirectory. It does not mount, format or discover devices. The bench harness supplied the optional remount callback separately. A failed remount can leave the temporary test directory in place to avoid removing files on an unconfirmed medium.
+The flow index at `c27c543` recorded the following test identifiers in
+`test_backup_integrity.py`. The line numbers refer to the original local
+copy. The test names document intended checks, not independently reproduced results.
+
+| Original line | Test |
+|---|---|
+| 52 | `test_partial_selection_is_incomplete` |
+| 74 | `test_explicit_empty_selection_is_invalid` |
+| 82 | `test_lost_source_during_comparison` |
+| 88 | `test_local_and_source_divergence_are_distinct` |
+
+The original index also cited `roundtrip(parent: Path, reopen=None) -> dict`
+at line 16 of `media_roundtrip.py`.
+
+`media_roundtrip.py` accepts one existing writable directory. Its CLI runs the immediate test in a disposable subdirectory. It does not mount, format or discover devices. The bench harness supplied the optional remount callback separately. A failed remount can leave the temporary test directory in place to avoid removing files on an unconfirmed medium.
 
 ## Record for future runs
 

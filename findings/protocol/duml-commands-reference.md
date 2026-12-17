@@ -1,8 +1,8 @@
-# DUML-kommandotabell — DJI Fly 1.21.8 / libsdk_jni.so (uav_cmd_base_req)
+# DUML command table — DJI Fly 1.21.8 / libsdk_jni.so (uav_cmd_base_req)
 
-404 kommandon.
+404 commands.
 
-| set | id | type | kommando |
+| set | id | type | command |
 |---|---|---|---|
 | 0x00 | 0x00 | 1 | `uav_general_ping` |
 | 0x00 | 0x01 | 1 | `uav_general_get_get_version` |

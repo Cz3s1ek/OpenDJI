@@ -17,7 +17,7 @@ what to document. Every claim is the originating project's, on its own unit.
 | **AnalG3N** (`0x796935` GitHub, `yi5` on Codeberg) | MIT (fork of OpenDJI) | An OpenDJI fork that pushed the analog path hard: quarter-field TBC, OLED VSync genlock, zero-queue USB3, NEON, DVR, installer |
 | **MacieGx/OpenDJI** (fork branches) | MIT (fork of OpenDJI) | Two documents worth reading: G3 `01.00.1600` recon and the "Select Aircraft" menu RE |
 
-The AGPL projects can only contribute **ideas**. AnalG3N and the MacieGx fork are
+The AGPL projects can only contribute **ideas**. AnalG3N and the documented OpenDJI fork are
 MIT-compatible, but this repository still prefers a clean-room rewrite over lifting files.
 
 ## 2. How tinkerglass does the analog path

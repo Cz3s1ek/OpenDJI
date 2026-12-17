@@ -154,7 +154,7 @@ there is that `/dev/mem` reads AP DRAM.
 ## Raw analysis output
 
 The Ghidra run behind the static section is published verbatim in
-[`sparrow2-maskrom-analysis/`](sparrow2-maskrom-analysis/): the function list,
+[`../reversing/raw/g3-maskrom/`](../reversing/raw/g3-maskrom/): the function list,
 the string/literal dump with its surrounding C, the decompiled key/AES/efuse
 callees, and one file per decompiled function.
 

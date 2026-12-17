@@ -1,12 +1,11 @@
 # Custom SDR firmware on Sparrow2: what it would unlock, what it would not
 
-**Question this answers:** if we ran our own firmware on the Sparrow2 radio (the way
-Twotoz's prototype points at), what could we actually gain — and how much of that is
-reachable without it?
+Which Sparrow2 receiver improvements require custom firmware, and which
+can be measured with the current stack?
 
 **Status:** analysis. Every hardware fact below is from our own RE
 (`sparrow2-architecture.md`, `sparrow2-container-encryption.md`,
-`sparrow2-maskrom-analysis/`, `analog-receive-cycle.md`, `analog-cpu-re.md`) plus the
+`../reversing/raw/g3-maskrom/`, `analog-receive-cycle.md`, `analog-cpu-re.md`) plus the
 measurements in `analog-intake-chroma-snr.md` §11–§16. Nothing here has been run as a
 persistent image.
 
@@ -73,25 +72,25 @@ These are testable with the current hook and should be tried before any L2 work:
 3. **Gap-tolerant flywheel** (option 2 of §16, in progress): keep the row across the 56 ms
    gap using the measured line period. Pure host code.
 
-## 6. Twotoz: what is public, what we can contribute
+## 6. Cross-checks against published implementation notes
 
-Public: `C5VRX` (ESP32-C5 analog VRX, GPL-3.0 — a separate radio, clean-room input only)
-and `GxVRX` (browser WebUSB root-ADB for Goggles 2). His `Findings_v0.1` prototype is the
-part we have seen; we verified it against our own G3 `1400` / N3 `0900` trees and corrected
-ten claims (`analysis/twotoz-findings-v01-verify-2026-12-07.md`, archive), including the
+`C5VRX` uses a separate ESP32-C5 analog receiver (GPL-3.0, clean-room
+reference only). `GxVRX` provides a browser WebUSB interface for Goggles 2.
+The comparison of the `Findings_v0.1` prototype notes with G3 `1400` and
+N3 `0900` corrected ten claims (`analysis/twotoz-findings-v01-verify-2026-12-07.md`, archive), including the
 `/dev/dji_display` ioctl table (`0xc42044XX`, 51 commands) and `VIDEO_IN` (`0xc1b049XX`).
 
-What we can hand him that he does not have publicly:
+The comparison also depends on the following OpenDJI observations.
 
 - the Sparrow2 dump-engine map (SHARERAM `0x731d8000`, `+0x20/+0x24/+0x28/+0x2c/+0x30/+0x38/+0x5c`),
 - the TBIE container format and the fact that the verify path has no asymmetric signature,
 - the LK/ITCM hook method (volatile bring-up in ~40 s, fully reversible),
 - the L1C slot scheduler (507 ms) and the RF/AGC re-acquisition path,
-- our G3/N3 surface map, which complements his Goggles 2 work.
+- the G3/N3 surface map, which extends the comparison beyond Goggles 2.
 
-The natural joint bench is his `triversity`/`OpenPocketTX` transmitter against our RX
-stack: we have the demodulator and the measurement harness, he has the TX and the
-diversity hardware.
+A proposed comparison would use the OpenDJI receiver and measurement
+harness with the `triversity` diversity hardware and `OpenPocketTX`
+transmitter. No joint bench result is recorded here.
 
 ## 7. Recommendation
 
@@ -101,5 +100,5 @@ diversity hardware.
 2. **Sweep the dump-engine cfg word first** — one bench session, potentially 2–8x.
 3. **Finish the host-side work** (gap-tolerant flywheel, field-aligned capture in the hook),
    which needs no firmware change at all.
-4. **Share the Sparrow2 map with Twotoz** and compare notes on the USB path; if his
-   prototype already has a faster gadget, that changes the ranking in §3.
+4. **Compare USB throughput under equivalent conditions.** A verified
+   faster gadget implementation would change the ranking in §3.

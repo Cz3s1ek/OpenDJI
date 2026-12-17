@@ -8,8 +8,8 @@ came from), **measured by them** (`[theirs]`), or **inferred** (`[inference]`).
 Analysed tree: this worktree, rebased onto `origin/main` `841563d` (the first version of
 this memo sat on `028f98b`; the brief named `1dc9a8b`, which is an ancestor of `841563d`).
 
-Their code is read from the local checkouts `/home/lenny/Projekt/Tinkerglass-PR125` and
-`/home/lenny/Projekt/Tinkerglass-upstream` (`mods/analog/hook/hook.c`).  Nothing is
+Their code is read from the local checkouts `~/Projekt/Tinkerglass-PR125` and
+`~/Projekt/Tinkerglass-upstream` (`mods/analog/hook/hook.c`).  Nothing is
 copied; the technique is re-implemented in our own code.
 
 ---
@@ -499,10 +499,10 @@ evidence, therefore the code refuses and the default build has no cache code at 
 
 ## 7. Sources
 
-* Their code, local checkouts: `/home/lenny/Projekt/Tinkerglass-PR125/mods/analog/hook/hook.c`
+* Their code, local checkouts: `~/Projekt/Tinkerglass-PR125/mods/analog/hook/hook.c`
   (`pk_dcache_all` 487, `pk_cache_regions` 502, `pk_cache_on/off` 511/522,
   `PK_RING_BASE` 281, `PK_OUT_CACHED` 285, `pk_pack` 806) and
-  `/home/lenny/Projekt/Tinkerglass-upstream` (same constants).
+  `~/Projekt/Tinkerglass-upstream` (same constants).
 * Our images: `opendji-archive/artifacts/sparrow2-plaintext/{ap_bllk,l1c_bllk,cp_bllk,dsp_bllk}.bin`
   (N3 0900, plaintext) and `ap_data_20000000.bin` (AP DTCM, the partition table at
   `0x20001470`).  G3 1400 `g3-1400/sparrow2/*.img` are PRAK/TBIE-encrypted.

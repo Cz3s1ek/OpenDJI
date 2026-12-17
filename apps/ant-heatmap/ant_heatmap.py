@@ -6,7 +6,7 @@ compact terminal view of every RXDFE chain and every capturable two-chain pair.
 It works on N3 (2 chains) and G3 (4 chains), with or without a live device.
 
 The app never touches USB, the hook or RXDFE registers.  It is a pure consumer
-of the ``odji-sensor-v1`` files documented in ``docs/odji-sensor-api.md``.
+of the ``odji-sensor-v1`` files documented in ``docs/reference/odji-sensor-api.md``.
 
 Examples
 --------

@@ -3,7 +3,7 @@
 **Scope:** static reverse engineering of the N3 `V01.00.0900` system image and the
 decompiled `system/bin` / `system/lib64` set, aimed at one question: **where can CPU be
 reclaimed for analog FPV without hardware in the loop?** Everything here is read from
-`/home/lenny/Projekt/opendji-archive/artifacts/zv300-0900/` (rootfs + `decomp/` +
+`~/Projekt/opendji-archive/artifacts/zv300-0900/` (rootfs + `decomp/` +
 `decomp-rest/`). Hardware confirmation is deferred to the checklist in §8.
 
 > All binaries and configs below are target data. Values are quoted, not executed.
@@ -205,8 +205,8 @@ question runs one full ffmpeg stream-info probe per clip, every second. That is 
 "clip count affects the gain" rule — eight clips is the upstream bench case; an
 empty or single-clip card hides the whole effect.
 
-**Upstream confirmation (G3 01.00.1600, not our unit).** tinkerglass PR #139
-(MacieGx) hit the same loop and interposed `media_recorder_get_param` to answer the
+**External bench result (G3 01.00.1600).** Tinkerglass PR #139
+identified the same loop and interposed `media_recorder_get_param` to answer the
 `0x10`/recorder-1 query from the first reply while analog is on. Their bench, eight
 clips stored, analog on, no transmitter, three 20 s runs: `dji_media_server`
 **9.2–9.4 % → 2.6–2.7 % of all four cores**, idle **15.0–15.8 % → 22.1–24.0 %**.

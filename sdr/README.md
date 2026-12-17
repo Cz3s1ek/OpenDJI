@@ -1,6 +1,8 @@
 # sdr/ — Internal 5.8 GHz SDR Stack (N3 / G3 Sparrow2 & G2 Pigeon)
 
-For **Goggles 2 (`ZV900` / Pigeon `2ca3:5002`)**, see [`../docs/g2-analog.md`](../docs/g2-analog.md), [`../findings/sdr/pigeon-zv900-architecture.md`](../findings/sdr/pigeon-zv900-architecture.md), and the G2 pipeline (`pigeon_rta7_hook.c`, `pigeon_iq_tx.c`, `pigeon_sdr_daemon.c`, `pigeon_bringup.py`, `pigeon_adb.c`, `g2_analog_start.sh`, plus `mods/mods/g2-video0/`).
+[Receiver research](../findings/sdr/README.md) · [Offline IQ captures](../captures/README.md) · [M7 USB prototype](m7usb/README.md)
+
+For **Goggles 2 (`ZV900` / Pigeon `2ca3:5002`)**, see [`../docs/guides/g2-analog.md`](../docs/guides/g2-analog.md), [`../findings/sdr/pigeon-zv900-architecture.md`](../findings/sdr/pigeon-zv900-architecture.md), and the G2 pipeline (`pigeon_rta7_hook.c`, `pigeon_iq_tx.c`, `pigeon_sdr_daemon.c`, `pigeon_bringup.py`, `pigeon_adb.c`, `g2_analog_start.sh`, plus `mods/mods/g2-video0/`).
 
 100% internal, **receive-only** software-defined radio stack running directly on the DJI Goggles N3 (`e3t_zv300`, fw `01.00.0900`) and Goggles 3 (`e3t_zv902`, fw `01.00.1400`) Sparrow2 radio die (`2ca3:1020`, Cortex-M7 AP + L1C + `RXDFE`) and Goggles 2 (`e3t_zv900`, fw `10.00.81.84`) Pigeon radio die (`2ca3:5002`, Cortex-A7 Linux + RTA7 + CEVA DSPs), plus E3T Linux ARM64 host CPU. Zero external RF hardware required. Supports Linux and Windows (`libusb-win32` + WSL2) hosts.
 

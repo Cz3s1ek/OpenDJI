@@ -25,6 +25,7 @@ sdr/.build/
 .gemini/
 artifacts/
 reference/
+!/docs/reference/
 references/
 analysis/
 graphify-out/

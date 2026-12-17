@@ -16,13 +16,13 @@ Frequency, standard and received strength were not measured.
 
 | Stage | Result |
 |---|---|
-| Die ownership | Volatile LK mode-0 (`0x214`, `modem-pub_key` omitted) on `10.00.81.84` via [`tools/pigeon/pigeon_patch_analog.py`](../tools/pigeon/pigeon_patch_analog.py) + [`sdr/pigeon_bringup.py`](../sdr/pigeon_bringup.py); `--restore` returns 100% stock |
-| IQ source | Read-only RTA7 hook ([`sdr/pigeon_rta7_hook.c`](../sdr/pigeon_rta7_hook.c)) with 4-tier 5-instruction `ubfx` auto-shift (`0/2/4/6`) copies 1.5 ms IQ16 halves from `0xFAD40000` into a 128-slot IQ8 ring at `0x0F000000` via bounded `CMD_STREAM` (44 halves = 66 ms, `ovr=0`, zero watchdog trips) |
-| Discriminator | [`sdr/pigeon_iq_tx.c`](../sdr/pigeon_iq_tx.c) `2×`-unrolled `clz`-normalized 16 KiB L1-LUT FM-S8 on Pigeon AP0 (`127` codes = π rad), 92 KB batched writes over `/dev/usb-ffs/bulk10` (iface 10, ep `0x8b`) |
-| Host demod | [`sdr/pigeon_sdr_daemon.c`](../sdr/pigeon_sdr_daemon.c) 16-URB async `usbfs` ring + `20 ms` chunk-gap reset feeds `fm_cvbs_push_phase_i8()` into `fm_cvbs_demod.c` (`analog.status`/`analog.cmd` IPC, 2 s lock holdover) |
-| Display (Route C) | `sdr-canvas.shm` → [`mod_g2_video0.so`](../mods/mods/g2-video0/README.md) + `mod_display_hook.so` acquires `VIDEO0` (`plane_id=4`, `ARGB8_I32=20014`, `1920×1080`) directly under stock `GRAP0` OSD (`last_rc=0`, 1200+ pushed frames verified live) |
+| Die ownership | Volatile LK mode-0 (`0x214`, `modem-pub_key` omitted) on `10.00.81.84` via [`tools/pigeon/pigeon_patch_analog.py`](../../tools/pigeon/pigeon_patch_analog.py) + [`sdr/pigeon_bringup.py`](../../sdr/pigeon_bringup.py); `--restore` returns 100% stock |
+| IQ source | Read-only RTA7 hook ([`sdr/pigeon_rta7_hook.c`](../../sdr/pigeon_rta7_hook.c)) with 4-tier 5-instruction `ubfx` auto-shift (`0/2/4/6`) copies 1.5 ms IQ16 halves from `0xFAD40000` into a 128-slot IQ8 ring at `0x0F000000` via bounded `CMD_STREAM` (44 halves = 66 ms, `ovr=0`, zero watchdog trips) |
+| Discriminator | [`sdr/pigeon_iq_tx.c`](../../sdr/pigeon_iq_tx.c) `2×`-unrolled `clz`-normalized 16 KiB L1-LUT FM-S8 on Pigeon AP0 (`127` codes = π rad), 92 KB batched writes over `/dev/usb-ffs/bulk10` (iface 10, ep `0x8b`) |
+| Host demod | [`sdr/pigeon_sdr_daemon.c`](../../sdr/pigeon_sdr_daemon.c) 16-URB async `usbfs` ring + `20 ms` chunk-gap reset feeds `fm_cvbs_push_phase_i8()` into `fm_cvbs_demod.c` (`analog.status`/`analog.cmd` IPC, 2 s lock holdover) |
+| Display (Route C) | `sdr-canvas.shm` → [`mod_g2_video0.so`](../../mods/mods/g2-video0/README.md) + `mod_display_hook.so` acquires `VIDEO0` (`plane_id=4`, `ARGB8_I32=20014`, `1920×1080`) directly under stock `GRAP0` OSD (`last_rc=0`, 1200+ pushed frames verified live) |
 | Picture & Tuning | Full `rows=240` fields, `color=1` NTSC lock verified on G2 OLEDs; `CMD_SET_NF` (`DACR`+`VBAR`-safe) updates all 89 `RTOS` + 43 `X164` DDR slots with `faults=0`, while live R5 (`5804` vs `5826 MHz`) testing showed CEVA `X164` caches its channel in private TCM after boot, so channel changes use `pigeon_patch_analog.py --freq <MHz>` + ~30 s LK reload |
-| One-command launcher | [`sdr/g2_analog_start.sh`](../sdr/g2_analog_start.sh) (`--start`, `--status`, `--stop`/`--restore`) |
+| One-command launcher | [`sdr/g2_analog_start.sh`](../../sdr/g2_analog_start.sh) (`--start`, `--status`, `--stop`/`--restore`) |
 
 ## 2026-12-14 afternoon follow-up (display soak + X164 5.8 GHz search diagnosis)
 
@@ -31,16 +31,16 @@ Frequency, standard and received strength were not measured.
 - **RTA7 `sh=8` + `7.68 MS/s` decimation + `0x0E8DDC` root cause:**
   Live `mb[11]=peak` / `mb[12]=zero_wait` telemetry showed `zw=0` at `15.36 MS/s`, `pk` swinging `2 → 581 → 29 → 182`, and `live_15m_sh8.png` alternating clean Betaflight OSD with static noise bands. Inspecting `cp.img` revealed `pigeon_patch_analog.py` pinned the 2.4 GHz search list (`0x0E8DC4..0x0E8DDA`) but missed the adjacent 12-entry **5.8 GHz search list (`0x0E8DDC..0x0E8DF4`)** and two 5.8 GHz channel tables (`0x0E8C24..0x0E8C3A`, `0x0E8CA4..0x0E8CD8`) plus trailing `cp_RTOS.bin` slots (`0x2BEDDC..0x2BEE70`). These extra slots are now exposed behind `--lock-all-tables` in `pigeon_patch_analog.py` / `g2_analog_start.sh` (and `7.68 MS/s` behind `--7m68`) for live bench verification.
 
-Still open: runtime CEVA `X164` frequency-change path without LK reload, and the stock `libOmxMdcSenderSink` liveview injection path ([`findings/mods-and-ui/g2-display-and-liveview.md`](../findings/mods-and-ui/g2-display-and-liveview.md)).
+Still open: runtime CEVA `X164` frequency-change path without LK reload, and the stock `libOmxMdcSenderSink` liveview injection path ([`findings/mods-and-ui/display-compositor-and-ui.md`](../../findings/mods-and-ui/display-compositor-and-ui.md)).
 
 DJI's [Goggles 2 FAQ](https://www.dji.com/support/product/goggles-2) lists no
 stock analog video input. This describes the product's supported functions.
-It does not settle what a future receiver implementation could do. The
-existing [OpenDJI SDR stack](../sdr/README.md) targets Sparrow2 on N3/G3.
-The G2 uses Pigeon. This review found no G2 sample producer in the
-application code inspected. Do not select an N3/G3 hardware backend for G2.
+OpenDJI uses [Pigeon](../../sdr/pigeon_sdr_daemon.c) on G2 and
+Sparrow2 on N3/G3.
 
-## Evidence by stage
+## Earlier host preview and 12 December observations
+
+The 13–14 December device results above supersede the earlier input limitation.
 
 | Stage | Observation | Boundary |
 |---|---|---|
@@ -52,7 +52,7 @@ application code inspected. Do not select an N3/G3 hardware backend for G2.
 
 ## Run the receiver-independent preview
 
-The [preview](../sdr/analog_preview.c) takes an existing, continuous stream
+The [preview](../../sdr/analog_preview.c) takes an existing, continuous stream
 on stdin and writes concatenated P6 frames on stdout. It never opens a radio
 or changes a device. Choose the **known** sample layout and sample rate of
 your own source. A 5.8 GHz carrier frequency is not the sample rate.
@@ -99,8 +99,7 @@ enough horizontal syncs. Vertical position of the strip is unknown.
 
 ## Remaining hardware test
 
-The missing link is a documented, available G2 sample source. For the first
-replay, record the layout, rate, channel count, continuity and provenance.
+For reproducible G2 replay, record the layout, rate, channel count, continuity and provenance.
 A useful initial fixture would contain at least 100 ms of uninterrupted IQ
 from a known changing test pattern. Confirm the pattern changes with the
 camera, that consecutive fields remain synchronized, and that stopping the
