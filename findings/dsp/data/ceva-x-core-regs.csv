@@ -1,0 +1,18 @@
+cpm,name_or_role,reset_or_observed_value,notes
+0x04,core register,0x00040000,observed after restart
+0x08,program DMA source,,external address
+0x0C,program DMA destination,,program-memory address
+0x10,program DMA size/start,,size bytes; write starts; bit29 busy
+0x18,core register,0x00073FDF,observed after restart
+0x1C,data DMA external address,,32-bit bus address
+0x20,data DMA internal address,,data memory 0..0x7FFFF
+0x24,data DMA control/size/status,,"write control|size starts; read bit29 busy, low bits bytes left; ext->int 0x1C000000, int->ext 0x5C000000"
+0x28,core register,1,observed after restart
+0x30,core register,0x0014A6B3,observed after restart
+0x250,power mode,0x0001FFF1,bits1..0 power; never write 3 without wake source
+0x304,profiler page,0xFFFFFFFF,FRCC/WAITCNT read 0: no usable cycle counter
+0x308,profiler page,0,
+0x30C,profiler page,0,
+0x1530,region descriptor,0x1FFFFFFF,
+0x1540,region descriptor,0x1FFFFFFF,
+0x1550,region descriptor,0x1FFFFFFF,

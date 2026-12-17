@@ -18,7 +18,7 @@ supported by a Ghidra processor and were not analyzed as code.
 | Host E3T binaries | 9 | 9 | `dji_sys`, `dji_sdrs_agent`, `dji_blackbox`, `dji_amt`, `duss_shell`, `dji_mb_ctrl`, `libduml_frwk.so`, `libduml_hal.so`, `brload` |
 | Pigeon rootfs ELFs | 132 | 132 | all unique ELFs: `dji_sys`, `dji_hdvt_gnd`, `dji_amt`, `dji_blackbox`, `duss_shell`, `dji_mb_ctrl`, `libduml_*`, `libdji_*`, kernel modules, system tools |
 | Raw ARM images | 6 | 6 | `TZOS`, `vmlinux` (decompressed zImage), `RTOS`, `M0IM`, `BLLK`, `BLFA` |
-| DSP images | 3 | 0 | `X164`, `X450`, `X451`: unknown ISA, no Ghidra processor |
+| DSP images | 3 | 0 | `X164`, `X450`, `X451`: CEVA-X family DSP, no Ghidra processor ([`../dsp/`](../dsp/README.md)) |
 | **Total** | **147** | **147** | **139,550 functions** (Ghidra count incl. thunks/external) |
 
 Raw load addresses: `TZOS` `0x1F600000`, `vmlinux` `0xC0008000`, `RTOS`
@@ -110,8 +110,9 @@ matching Ghidra processor; they remain a static-data analysis target.
 
 - Ghidra's function count includes thunks/external stubs; it is a coverage
   metric, not a count of unique functions.
-- The DSP images (`X164`, `X450`, `X451`) are a custom ISA; no Ghidra language
-  exists. They are imported as data only (or skipped).
+- The DSP images (`X164`, `X450`, `X451`) are CEVA-X family DSP code (see
+  [`../dsp/README.md`](../dsp/README.md) for the ISA/tooling reference); no Ghidra
+  language exists. They are imported as data only (or skipped).
 - The host and Pigeon binaries are stripped; function names are Ghidra
   `FUN_*` except where dynamic symbols/strings identify a routine.
 - The pass is offline; live behavior is in

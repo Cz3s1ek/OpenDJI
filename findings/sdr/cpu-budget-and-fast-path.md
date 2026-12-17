@@ -34,7 +34,7 @@ These measurements exclude RF intake, the display consumer and panel.
 | 12 | AP8 + M7 decimation to 7.68 MSPS (`bw=3` currently rejected) | 2× throughput, ~half A55 baseband; the only path to realtime NTSC | medium-high (M7) | investigate |
 | 13 | M7 sync-metadata at **3.84 MSPS only** (full rate is 5–8× over its read ceiling) | removes host sync search, not scanline work | high | investigate (narrow) |
 | 14 | Stop/renice DJI processes | unlikely to be the bottleneck; stop = USB/UI/radio breakage | high | **do not stop**; measure first |
-| 15 | S2 DSP core | none realistically | — | **no** (custom ISA, no toolchain) |
+| 15 | S2 DSP core | none realistically | — | **unverified** (no demonstrated execution path) |
 
 The changes that matter for the current PR #15/AP8 path are **#4**, **#7** and the
 canvas/`run_iq_capture` work, because that path already skips the discriminator and
@@ -332,8 +332,9 @@ code regression.
 - **M7 decimation of the phase stream:** a wash as a bandwidth trick (phase is already
   the minimum 1 B/sample), and at full rate the M7 cannot read the samples anyway.
   Useful only as part of dropping the hardware rate.
-- **S2 DSP:** `dsp.img` is a custom non-ARM VLIW-ish ISA (load address `0x20730000`)
-  with no public toolchain or ISA documentation in the repo. **Not a realistic target.**
+- **S2 DSP:** The [CEVA-X reference](../dsp/README.md) covers the ISA and offline
+  tools. OpenDJI has yet to demonstrate custom demodulation on this core. No DSP
+  throughput is included in this budget.
 - **S2 L1C / CP:** fixed-function PHY/MAC controllers, no general-purpose DSP path.
 - **A55 NEON:** present, but A55 float32 throughput is ~2 lanes/cycle, not 4. The
   1-pole IIR is a serial recurrence and cannot be vectorised across samples. The pixel

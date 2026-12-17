@@ -120,3 +120,28 @@ Compact reference of protocol terms, wire formats, addresses, hardware IDs, devi
 | `/sys/class/backlight/aw99703-bl/brightness` | Screen backlight (`0..2047`, default `1453`) | ✅ |
 | `/vendor/modem_firmware/sparrow2/` | Encrypted Sparrow2 images (`bootarea`, `ap`, `cp`, `dsp`, `l1c`, `scp`, `pwr`, `ipc`) | ✅ |
 | `/dev/dji_display` / `/dev/unrd` | Display driver (51 `'D'` ioctls) / UNR0 driver (`10:120`, `u:object_r:device:s0`) | ✅ |
+
+---
+
+## 7. Sparrow2 CEVA-X DSP (`dsp` / `BLLK`)
+
+| Term | Meaning |
+|---|---|
+| **CEVA-X DSP** | VLIW DSP core in the S2 radio chip; `SC.mov version,rN` reads `0x4500131F`; scalar side + two vector units (`VA`/`VB`/`VM`) |
+| **Cell** | 16-bit instruction word; instruction = 1–4 cells, little-endian; `F8xx` prefix for long immediates/absolute addresses |
+| **Line reversal / `lmap`** | 16-byte line of 8 cells executes from highest-address cell down; `lmap(m) = (m & ~0xF) \| (0xE - (m & 0xF))`, self-inverse |
+| **Packet** | Instructions issued together; opcode cell bit 14 = packet continues; one instruction per unit per packet |
+| **Units** | `SC` scalar/address, `S` move/shift, `M0`/`M1` multiply/ALU, `LS0`/`LS1` load/store, `SQ` sequencer, `VA`/`VB`/`VM` vector |
+| **Registers** | `r0-7` address, `g0-7` general, `a0-15` accumulators (`aNl`/`aNh` halves), `lci0` loop count, `s0-3` steps, `sp`; vector `vi0-11`, `vo0-3`, `vc0-3`, `vpr0-2`, `modv0-2` |
+| **Store saturation** | On after reset (writes `0x7FFFFFFF`); disable with `S.mov #0x1B,modg` |
+| **No interlocks** | Early reads return the old value; safe scalar rule = 5 packets, `SQ.mov` reads +3 early; vector `VB.vadd32/vsub32/vshift` early read returns 0 |
+| **`SQ.bkrep`** | Hardware loop, runs `lci0 + 1` times, low 16 bits of lci0 only; two packets after loop end run every pass |
+| **Vector setup** | `SC.lbf #0x1,vux`; `VB.vlbf #imm,FIELD` (`vps0 C6`, `vmsn0 AC`, `vsatmod C2`, `vrndx CA`, `vrndv 9E`); `SC.lbf #0x0C,stride0`, `SC.lbf #0x0,stride1` for 64-byte loads |
+| **Vector registers** | 64 bytes per register = two units × 8×32-bit; 4-bit field: 0-11 `vi`, 12-15 `vo`; `{8op}` = 16×32-bit results |
+| **`VA.vmpyxp`** | Packed int16 complex multiply; `vps0` sets shift (0→>>16, 4→>>13, 12→>>7, 15→>>4; 6/7/16→zero; `19-vps0` for 8..15) |
+| **Program DMA** | CPM `0x08` ext source, `0x0C` prog dest, `0x10` size/start, bit 29 busy |
+| **Data DMA** | CPM `0x1C` ext, `0x20` internal, `0x24` control\|size (`0x1C000000` ext→int, `0x5C000000` int→ext), bit 29 busy; ~2.3/3.3 GB/s |
+| **Power/IO** | CPM `0x250` bits 1..0: never write `3` without wake source; `SC.in{dw}` without `cpm` stalls; bus reads during data DMA stall |
+| **Interrupts** | Vector table at P 0; IRQ P `0x80`, `SQ.trap3` P `0x2C0`; imask = `modp` bits 8..13; GIC-400 at `0x50080000` (dist `0x50081000`, CPU `0x50082000`), 288 IDs |
+| **Live N3 `dsp.img`** | `/vendor/modem_firmware/sparrow2/dsp.img` 245,408 B, SHA-256 `bcf07066…fcc748`; IM*H v2 PRAK/TBIE, one BLLK 244,800 B, entry/chunk address `0x73200000`, `plain_cksum 0xeb6d6606`; decrypted `BLLK` word sum matches |
+| **N3 vs G3 DSP** | N3 `0900` BLLK 244,800 B and G3 `1600` BLLK 255,040 B share first `0x300` bytes (vector table + entry stubs), first diff `0x361` |

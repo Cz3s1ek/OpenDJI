@@ -2,6 +2,8 @@
 
 ## Unreleased (Live Analog VTX Decode, Goggles 2/3 SDR Parity & Public Cleanup)
 
+- **Sparrow2 DSP documentation.** The [CEVA-X reference](findings/dsp/README.md)
+  separates the N3 image checks, G3 and G2 comparisons and external SDK results.
 - **Analog field timing and recovery.** AP8 shared memory publishes once
   per accepted field. The viewer records field IDs and repush results.
   Separate counters track decoded, interpolated, held and blanked rows.

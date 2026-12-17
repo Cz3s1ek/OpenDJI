@@ -1,0 +1,18 @@
+vps0,right_shift_bits,note
+0,16,
+1,15,
+2,15,
+3,14,
+4,13,
+5,12,
+6,0,result all zero
+7,0,result all zero
+8,11,19 - vps0
+9,10,19 - vps0
+10,9,19 - vps0
+11,8,19 - vps0
+12,7,19 - vps0
+13,6,19 - vps0
+14,5,19 - vps0
+15,4,19 - vps0
+16,0,result all zero

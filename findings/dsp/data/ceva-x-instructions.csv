@@ -1,0 +1,52 @@
+syntax,cells,encoding,effect,evidence
+"SC.mov #imm32,REG",4 (or 2 for {12}),"F80p hi16 B3B4/B3B5 X; p=imm>>28, hi16=(imm>>12)&0xFFFF, opcode B3B5 if imm bit11 set, X=((imm&0x7FF)<<5)|R",REG := imm32,"device: r0-r7,g,s0"
+"S.mov #imm32,aN / S.mov{u} #imm32,aN",4,"F800|((imm>>27)&0x1F), (imm>>11)&0xFFFF, 8DEC|((imm>>10)&1), payload",aN := imm32 signed or {u} unsigned,"device: 01,05,06"
+"SC.adds rA,#imm,rD",1 (6-bit imm; 2-cell B390 form exists),0000 | I<<8 | D<<4 | A,rD := rA + imm,device: 05
+"SC.mov aN,rM / aN,gM / aN,sp",1 (0F00/0F80 family) or 2 (B3D8),"R register field; 2-cell: B3D8, (aN<<5)|R",accumulator -> address/general/sp,device
+"SC.mov r/g,r/g",1,0E00|D<<4|S; cross-type opcodes 0E08/0E80/0E88,register-to-register move,device
+"S.mov aS,aD",1,1300 | D<<4 | S,accumulator move,device
+"LS0.ld{dw} (rN),aM / (rN)+",1 (e.g. 4214) or 2 (8720..),4200 + P<<3 + D fields; + adds 0x40,aM := word at rN; + then rN += 4,"device: 10,11,12"
+"LS0.ld{dw,u} (rN)+,aM",2,8720 8046/.. (unsigned bit),aM := zero-extended word; rN += 4,"device: 10,11,12"
+"LS0.st{dw} aY,(rN) / (rN)+","1 (a0-a7, e.g. 4869)",4800|0x40*inc|(N>>1)<<4|(N&1)<<3|Y,word at rN := aY,device: all examples
+"LS0.st{dw} rY/gY,(rN)",1,5E00/5F00 family (r/g),store address/general register,device
+"LS0.st{dw} aY,(rN)+,?PRED",2,"8x38 pay; PRED in opcode bits 8-10 (prs0-3 0-3, prg0-2 4-6)",store only if PRED; if false no store and no increment,device: 02
+"M0.add / M0.sub aA,aB,aD",2,89E6 X; X=add*0x4000|D<<8|B<<4|A (sub add=0),32-bit add/sub; sub = aA-aB,"device: 01,10"
+"M0.add / M0.sub aA,#imm,aD",2,89E9 X / 89E8 X,add/sub immediate,device: 03
+"M1.add / M1.sub aA,aB,aD",2,8BE6 X,same on second multiply/ALU unit,encoding
+"M0.mac aAx,aBx,aD",2,89CC pay (C143 = a3l*a4l+a1->a1),aD += aA.half * aB.half signed 16x16; x=l/h; {su}{us}{uu},"device: 11,21"
+"M0.mpy aAx,aBx,aD",2,89D8 with same payload as M0.mac,aD := aA.half * aB.half signed 16x16 ->32,device: 21
+"M0.mpy{2b} aAl,aBl,aD",2,89E4 pay,two byte lanes: (byte1*byte1)<<16 | (byte0*byte0),device: 21
+"M0.abs{dw} / M0.neg aA,aD",2,89EA pay,absolute value / negate,device
+"S.shift{dw,ar} aA,#imm,aD",2,8DCE pay; imm -64..63,32-bit shift; + = left; - = arithmetic right,device: 20
+"S.shift{dw,ar} aN,#imm,aN",1,1Axy; x=imm -8..7; y=N,in-place shift,device: 20
+"S.shift{dw,lg} aA,#imm,aD",2,8DCE with logical bit,logical right fills zeros,device
+"S.and / S.or / S.xor aS,aD",1,1700 / 1900 / 1E00,aD := aD op aS (destination is second register),device: 21
+"SC.cmpzs{eq} / {neq} rN,PRED",1,0900/0980 + A + predicate bits 4-6,PRED := (rN==0)/(rN!=0),device: 02
+"S.cmp{eq} aN,#0x0,prP",2,"8DC6, P<<8|N",prP := (aN==0),device
+"SC.tsts{bit} g1,#0x1D,prs0",2,B3D4 03A9,prs0 := bit 29 of g1,device
+"SQ.mov aN,lci0",2,"9E80, (N<<10)|0x9F",lci0 := aN; always predicate 1F,device: 03
+"SQ.bkrep lci0,LABEL",2,"9C40|(d/2>>9), ((d/2)&0x1FF)<<7|07; d=label-pc","loop up to label, lci0+1 passes; tail rules","device: 03,10-14"
+SQ.modlci lci0<<1+1,1,3C84,lci0 := 2*lci0+1,device: 04
+"SQ.br{nt|t[,dsN]} ADDR[,?PRED]",4,"F800, ADDR>>15, 9B00|t<<5|ADDR[14:10], ADDR[9:1]<<7|ds<<5|P",absolute branch; P map 0-3/10-13/14-16/1F; delay slots ds1/2/4,device
+"SQ.call{t[,dsN]} ADDR",4,"F800, ADDR>>15, 9B60|ADDR[14:10], ADDR[9:1]<<7|ds<<5|1F",absolute call,device
+"SQ.brr / SQ.callr{..} LABEL[,?PRED]",2 short or 4 ext,"9A80/9AA0/9AE0, (d/2)<<7|ds<<5|P; ext: F8xx YYYY, 9A80|sub<<5|lo14[13:9], lo14[8:0]<<7|ds<<5|P",PC-relative branch/call; 38-bit signed halfword disp relative to F8xx,device
+SQ.ret / LS0.push lr / LS0.pop lr,1 each,3C1F / 5C90 / 5C10,return / push lr / pop lr,device
+SQ.dint / SQ.eint,2,9C80 0000 / 9C80 0001,disable / enable interrupts,device
+"SQ.set #0x3F,imask / SQ.rst #0x0F,ipendt",2,9E00 083F / 9E00 610F,set interrupt mask bits / clear pending bits,device
+"S.mov #imm16,modg",2,8DE2 imm,modg := imm; 0x1B disables store saturation,device: 06
+"SC.out{dw,cpm} gN,(rM) / SC.in{dw,cpm} (rM),gN",2,B3B9 pay / B3B8 pay,write/read CPM core register at address rM,"device: 30,31"
+"SC.mov modp,rN / SC.mov modpb,rN",2,B3EC forms,read interrupt mask/pending,device
+VB.vadd16/vsub16/vadd32/vsub32{8op},2 (3 if B>=8),"BFE4, base + (B&3)+((B>>2)&1)<<13+0x1C+A<<5+D<<9; base 4000/C000/0000/8000; B>=8 -> FFE4 + 3808",vector 16-/32-bit add/sub on both units; 32-bit wraps,device
+VB.vand/vxor{8op},2 (3 if B>=8),BFE5/8000 base; BFE6/4000 base; B>=8 -> FFE5/FFE6 + 3808,vector bitwise and/xor,device
+"VB.vshift{8op,ar|lg}",2,"BFD9, 8000+N<<13+D<<9+A<<5+0x1C+lg","element shift by vcN signed amount (+ left, - right)",device
+"VB.vlbf #imm,FIELD",2,"BFF5 ffii; ff: vps0 C6, vmsn0 AC, vsatmod C2, vrndx CA, vrndv 9E",set vector mode field,device
+"VB.vmova{1op} a0,vc0",2,BFF4 6E00,copy scalar a0 into vc0,device
+"VB.vfill{8op,dw} vcN,viD[0]",2,BFF3 201E + fields,fill all elements of both units with vcN,device
+"VB.vmovi #imm,vcN",2,BFF4 + fields; imm -32..31,set vector constant,encoding
+"VB.vmova{4op,vu0|vu1} aN,viD[0]",2,BFF4 648C / BFF4 688D forms,write one vector unit's elements 0..3 from a0..a3/a8..a11,device
+"LS0.vlddw{8dw} (rP)[+|+s0],viK/voK",2,"8760+(K>>1), 4000+(K&1)<<15+P<<3; inc +0x40; +s0 +0xC0; LS1 A760+..",64-B vector load (with stride) or 32-B duplicated (no stride),device
+"LS0.vstdw{8dw[,concat]} viK/voK,(rP)[+s0]",2 or 3,"87C0+(K>>3), 4000+((K>>2)&1)<<15+P<<3; K=0,4,8; other K C7C0+.. + ext 3E00+(K&3)",64-B vector store unit0 then unit1,device
+"VA.vmpy{8op} viA[k]x,viB[m]y,viD[0]",3,"EE04-based exact form; [k] start element, l/h start half",signed 16x16 halfword multiply -> 32,device
+"VA.vmpyxp{8op,conj} viA[0],viB[0],viD[0]",3,"D6A8+(A>>1), (A&1)<<15+B<<8+conj<<4+D, 38E0","16 packed int16 complex products, shift by vps0",device
+nop,1,3CA0,no operation,
+halt,1,3007,branch to itself,

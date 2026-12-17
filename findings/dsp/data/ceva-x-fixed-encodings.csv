@@ -1,0 +1,86 @@
+instruction,cells_execution_order
+"SC.out{dw,cpm} r0,(r2)",B3B9 A040
+"SC.out{dw,cpm} r1,(r2)",B3B9 A041
+"SC.out{dw,cpm} g2,(r1)",B3B9 A02A
+"SC.in{dw,cpm} (r1),g1",B3B8 A121
+"VB.vlbf #0x0F,vsatmod",BFF5 C20F
+"VB.vlbf #0x0,vrndx",BFF5 CA00
+"VB.vlbf #0x0,vrndv",BFF5 9E00
+"VB.vlbf #0x8,vps0",BFF5 C608
+"VB.vlbf #0x3,vmsn0",BFF5 AC03
+"VB.vmova{1op} a0,vc0",BFF4 6E00
+"VB.vlbf #0x0,vps0",BFF5 C600
+"VB.vlbf #0x4,vps0",BFF5 C604
+"VB.vlbf #0x0C,vps0",BFF5 C60C
+"VB.vlbf #0x0F,vps0",BFF5 C60F
+"VB.vshift{8op,lg} vi3[0],vc1,vi5[0]",BFD9 AA7D
+"VB.vshift{8op,lg} vi3[0],vc1,vi6[0]",BFD9 AC7D
+"VB.vshift{8op,lg} vi3[0],vc1,vi7[0]",BFD9 AE7D
+"VB.vshift{8op,lg} vi3[0],vc1,vi8[0]",BFD9 B07D
+"VB.vshift{8op,lg} vi3[0],vc2,vi4[0]",BFD9 C87D
+"LS0.vstdw{8dw,concat} vi0[0],(r5)+s0",87C2 40E8
+"VA.vmpy{8op} vi1[0]l,vi2[0]l,vi4[0]",EE04 4080 38E4
+"VA.vmpy{8op} vi1[2]l,vi2[0]h,vi4[0]",EE04 5084 38E4
+"VB.vshift{8op,ar} vi1[0],vc0,vi4[0]",BFD9 883C
+"VB.vshift{8op,lg} vi1[0],vc0,vi4[0]",BFD9 883D
+"VB.vmova{4op,vu0} a0,vi4[0]",BFF4 648C
+"VB.vmova{4op,vu1} a8,vi4[0]",BFF4 688D
+"VB.vlbf #0x1,vps0",BFF5 C601
+"VB.vlbf #0x2,vps0",BFF5 C602
+"VB.vlbf #0x3,vps0",BFF5 C603
+"VB.vlbf #0x5,vps0",BFF5 C605
+"VB.vlbf #0x6,vps0",BFF5 C606
+"VB.vlbf #0x7,vps0",BFF5 C607
+"VB.vlbf #0x9,vps0",BFF5 C609
+"VB.vlbf #0x0A,vps0",BFF5 C60A
+"VB.vlbf #0x0B,vps0",BFF5 C60B
+"VB.vlbf #0x0D,vps0",BFF5 C60D
+"VB.vlbf #0x0E,vps0",BFF5 C60E
+"VB.vlbf #0x10,vps0",BFF5 C610
+SQ.dint,9C80 0000
+"SQ.rst #0x0F,ipendt",9E00 610F
+"SC.out{dw,cpm} g1,(r0)",B3B9 A009
+"SC.out{dw,cpm} g1,(r1)",B3B9 A029
+"SC.mov modp,r0",B3EC 000D
+"SC.mov modpb,r1",B3EC 0031
+"SQ.set #0x3F,imask",9E00 083F
+SQ.eint,9C80 0001
+"SC.tsts{bit} g1,#0x1D,prs0",B3D4 03A9
+"VB.vshift{8op,lg} vi7[0],vc3,vi8[0]",BFD9 F0FD
+"VB.vand{8op} vo2[0],vi7[0],vi9[0]",BFE5 B3DF
+"VB.vshift{8op,ar} vi2[0],vc2,vi2[0]",BFD9 C45C
+"VB.vshift{8op,ar} vi1[0],vc0,vi5[0]",BFD9 8A3C
+"VB.vshift{8op,ar} vi9[0],vc2,vi9[0]",BFD9 D33C
+"VB.vshift{8op,ar} vi8[0],vc0,vo1[0]",BFD9 9B1C
+"VB.vxor{8op} vo1[0],vi9[0],vi9[0]",FFE6 53BD 3808
+"VB.vxor{8op} vo1[0],vi8[0],vi8[0]",FFE6 51BC 3808
+"VB.vsub32{8op} vi9[0],vo1[0],vi9[0]",FFE4 B33D 3808
+"VB.vshift{8op,ar} vi9[0],vc0,vo1[0]",BFD9 9B3C
+"VB.vxor{8op} vo1[0],vi9[0],vi11[0]",FFE6 57BD 3808
+"VB.vxor{8op} vo1[0],vi8[0],vo2[0]",FFE6 5DBC 3808
+"VB.vshift{8op,ar} vi2[0],vc0,vi5[0]",BFD9 8A5C
+"VB.vand{8op} vo1[0],vi10[0],vi7[0]",FFE5 8FBE 3808
+"VB.vshift{8op,ar} vi2[0],vc1,vi3[0]",BFD9 A65C
+"VB.vxor{8op} vo2[0],vo1[0],vo2[0]",FFE6 7DDD 3808
+"VB.vxor{8op} vo1[0],vi11[0],vi11[0]",FFE6 57BF 3808
+"VB.vshift{8op,ar} vi8[0],vc1,vo2[0]",BFD9 BD1C
+"VB.vshift{8op,ar} vi1[0],vc1,vi6[0]",BFD9 AC3C
+"VB.vshift{8op,ar} vi9[0],vc1,vi11[0]",BFD9 B73C
+"VB.vadd32{8op} vo1[0],vi9[0],vi9[0]",FFE4 13BD 3808
+"VB.vsub32{8op} vi9[0],vo2[0],vi9[0]",FFE4 B33E 3808
+"VB.vsub32{8op} vo0[0],vo1[0],vi11[0]",FFE4 B79D 3808
+"VB.vshift{8op,ar} vi3[0],vc1,vi0[0]",BFD9 A07C
+"VB.vshift{8op,ar} vi11[0],vc1,vi7[0]",BFD9 AF7C
+"VB.vshift{8op,ar} vi0[0],vc0,vi0[0]",BFD9 801C
+"VB.vshift{8op,ar} vi5[0],vc1,vi6[0]",BFD9 ACBC
+"VB.vshift{8op,ar} vi5[0],vc2,vi5[0]",BFD9 CABC
+"VB.vshift{8op,ar} vi3[0],vc2,vi4[0]",BFD9 C87C
+"VB.vshift{8op,ar} vi0[0],vc0,vi7[0]",BFD9 8E1C
+"VB.vshift{8op,ar} vi7[0],vc3,vi7[0]",BFD9 EEFC
+SQ.ret,3C1F
+LS0.push lr,5C90
+LS0.pop lr,5C10
+SQ.modlci lci0<<1+1,3C84
+"SC.lbf #0x1,vux",B3E0 001C
+"SC.lbf #0x0,stride1",B3E0 000A
+"SC.lbf #0x0C,stride0",B3E0 00C8

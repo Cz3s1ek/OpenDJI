@@ -26,7 +26,7 @@ DSP. Vector-table decoding of the G3 `1400` set:
 | `cp` CP2 | M-profile overlay | — | — | `0x73078000` | 56,900 | RRM overlay |
 | `l1c` BLLK | M-profile | `0x2008fa48` | `0x689` | `0x71000000` | 313,984 | PHY controller |
 | `l1c` L1C2 | M-profile overlay | — | — | `0x73018000` | 330,104 | RF front-end overlay |
-| `dsp` BLLK | **not ARM** | — | — | `0x20730000` | 255,040 | L1-PHY DSP, custom VLIW-ish ISA (header `{0x00000001, 0x00001000}`; dominant words `0x3ca03ca0`, `0xf8000000`) |
+| `dsp` BLLK | **CEVA-X family DSP** (VLIW, not ARM) | — | — | `0x73200000` (container entry/chunk; earlier note `0x20730000`) | 255,040 | L1-PHY DSP; CEVA-X ISA, version `0x4500131F`; header `{0x00000001, 0x00001000}`; dominant words `0x3ca03ca0`, `0xf8000000`. See [`../dsp/README.md`](../dsp/README.md) |
 | `scp` BLM0 | Cortex-M0-class | `0x0000fc00` | `0x000000e9` | SRAM `0x5FFEC000` | 46,188 | ARM SCP-firmware |
 | `bootloader` BLLK | LK stage | — | — | `0x61100000` | 87,088 | radio-side LK (see architecture doc) |
 
@@ -42,7 +42,7 @@ CP's link address and its load address.
 |---|---|---|
 | `0x00000000` | AP code (XIP from flash-mapped region) | AP vector table at image offset 0 |
 | `0x20000000–0x2006xxxx` | AP + CP data RAM (SPs `0x2006e500`/`0x2006de50`) | vector tables |
-| `0x20730000` | DSP image load address | DSP header + entry |
+| `0x73200000` | DSP container entry/chunk address (live N3 `0900` and G3 `1600`; earlier map note `0x20730000` is not in the container metadata — reconcile) | `pigeon_unpack list`; [`../dsp/n3-live-verification.md`](../dsp/n3-live-verification.md) |
 | `0x40001000` | IPC doorbell/block (AP writes doorbell words at `+0x64`, `+0x7c`, `+0x3c0`, followed by `dsb sy`) | AP disassembly |
 | `0x48020000…0x48036000` | efuse controller group block (6 sub-blocks, 12-byte set/clear pairs) | LK disassembly (see encryption doc §5) |
 | `0x50020000` | RX/DMA dump engine (channel 1 → `0x731d8000`) | RXDFE document + L1C reference |
@@ -102,13 +102,18 @@ references; all hardware access goes through L1C-base functions.
 `rrm_antenna_adjust.c`, `u16_dl_freq_sel_nf`, `local_cmd.c` — an RRM overlay patching the
 CP base image (same module names, different code).
 
-### 3.6 DSP — L1-PHY DSP (custom ISA, `0x20730000`)
+### 3.6 DSP — L1-PHY DSP (CEVA-X family, `dsp`/`BLLK`)
 
 Cellular-style OFDM PHY: PDSCH/RACH/BEACON sync (`algo_sync_prsch_*`), DAGC, SRS,
 BCH/RS decoding, `MSG_L1_DSP_WIFI_DATA_CALC_REQ`. This is the DSP half of the O4-style
 PHY: the L1C (M-profile) controls it, the DSP crunches samples. Image format: 8-byte
-header `{format=1, 0x1000}`, non-ARM instruction stream (ISA not yet identified; vendor
-DSP core).
+header `{format=1, 0x1000}`, non-ARM instruction stream.
+
+The ISA is identified as **CEVA-X family VLIW DSP** (`SC.mov version,rN` reads
+`0x4500131F`): 16-bit cells with 16-byte line reversal, scalar units + two vector units,
+program/data DMA via CPM registers, GIC-400 interrupts. Full instruction reference,
+tooling notes, pitfalls and live N3 `dsp.img` verification are in
+[`../dsp/README.md`](../dsp/README.md).
 
 ### 3.7 SCP — system/power manager
 

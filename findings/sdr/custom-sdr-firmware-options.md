@@ -18,7 +18,7 @@ persistent image.
 |---|---|---|---|
 | **L1 — RAM hook** | Our `s2_ap_hook.c` loaded into AP ITCM via LK, called from `omc_init`, lost on power cycle | none (volatile by design) | **shipping today** |
 | **L2 — persistent AP patch** | The same code, or a modified stock AP, written into the `ap` partition | container re-encryption (solved, §2) + a full AP image that still brings up the SoC | feasible, not attempted |
-| **L3 — own SDR stack** | Replace the RXDFE/DSP/L1C path with our own firmware | S2 DSP has a custom ISA and no toolchain; L1C controls RF calibration | out of reach today |
+| **L3 — own SDR stack** | Replace the RXDFE/DSP/L1C path with our own firmware | S2 DSP execution remains unproven and L1C controls RF calibration | out of reach today |
 
 The gap between L1 and L2 is **persistence and boot ordering**, not capability: at L1 we
 already execute arbitrary code on the M7 that owns the dump engine.
@@ -54,9 +54,9 @@ Ranked by expected performance value, using the measured budget from §15–§16
 
 - **Realtime demodulation.** The M7's uncached read path caps at ~5 MSPS even with the
   arithmetic stubbed out (§15.1). Custom firmware does not make the M7 faster.
-- **The S2 DSP.** The stock stack uses it for the OcuSync PHY; it has a custom ISA and no
-  public toolchain. Without reversing the ISA, we cannot move the FM-CVBS demod there —
-  which is the one change that would give continuous 15.36 MSPS demodulation.
+- **The S2 DSP.** The stock stack uses it for the OcuSync PHY. The
+  [CEVA-X reference](../dsp/README.md) documents the ISA and offline tools.
+  Running a custom demodulator and sustaining 15.36 MSPS remain open questions.
 - **RF calibration.** L1C owns the per-channel calibration tables; replacing them is a
   separate RE project with real risk of regulatory non-compliance.
 

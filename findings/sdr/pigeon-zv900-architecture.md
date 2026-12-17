@@ -245,6 +245,12 @@ payload 0x1831680, 4 chunks):
 | `X450` | `0x46bbe0` | `0xca0c0` | `0x12a04000` | DSP core XC4500_0 image |
 | `X451` | `0x535ca0` | `0x748a0` | `0x12c04000` | DSP core XC4500_1 image |
 | `SHRI` | `0x5aa540` | `0x38` | `0xfffc2000` | shared boot info |
+
+The three DSP images are **CEVA-X family** cores (the same ISA family as the Sparrow2
+`dsp` image on N3/G3). See [`../dsp/README.md`](../dsp/README.md) for the instruction set,
+vector units and tooling; our offline decoder check on `X164` is in
+[`../dsp/n3-live-verification.md`](../dsp/n3-live-verification.md). The Pigeon load
+addresses and a second live test on G2 remain G2-specific.
 | `PHYS` | `0x5aa580` | `0x2000` | `0x0bbd6000` | PHY configuration |
 | `RFNV` | `0x5ac580` | `0x10000` | `0x0bb66000` | RF NVRAM |
 

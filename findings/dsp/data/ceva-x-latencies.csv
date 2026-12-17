@@ -1,0 +1,26 @@
+class,producer,consumer,first_safe_packet_distance,early_read_returns
+scalar,M0 / M1 / S result,any unit (safe rule),5,old value
+scalar,M0.add / M0.sub,"SC.mov aN,rN",4,old value
+scalar,LS0.ld{dw} into aN,"SC.mov aN,rN",4,old value
+scalar,LS0.ld{dw} into rN,SC.mov / SC.cmpzs,4,old value
+scalar,"S.mov #imm,aN",a reader,4,old value
+scalar,S.and,"SC.mov aN,rN",3,old value
+scalar,"SC.mov #imm,rN",a reader,3,old value
+scalar,SC.adds,reader of result,3,old value
+scalar,SC.adds,address of LS0 load,2,old value
+scalar,"SC.mov aN,rN",SC.cmpzs / SC.adds,2,old value
+scalar,SC.cmpzs,store predicated on result,1,old predicate
+scalar,M0.add,LS0.st of that register,1,old value
+scalar,"S.mov rN,aN",LS0.st,1,old value
+scalar,pointer post-increment (rN)+,next use of rN,1,old pointer
+scalar,any result,"SQ.mov aN,lci0",result distance + 3,old value
+vector,VB.vadd32 / vsub32 / vshift,VB,3,0 (not old value)
+vector,VB.vxor,VB,2,
+vector,LS0.vlddw,VB,1,
+vector,VB result,LS0.vstdw of that register,1,
+vector,LS0.vstdw,LS0.vlddw of same bytes,1,
+vector,VB.vmovi,VB.vshift reading that vc,3,old vc
+vector,"VB.vmova{1op} a0,vc0",VB.vfill from vc0,2,old vc
+vector,VA.vadd32 / vsub32{8op},VB,4,old value
+vector,vector load,store,3,
+vector,in-flight VB destination vi,reader,0,0
