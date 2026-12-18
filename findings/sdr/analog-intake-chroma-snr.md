@@ -574,9 +574,10 @@ RMS in one command), then tunes the strongest bin and re-locks the demod.
 
 `ant-survey` probes every single chain (RX0, RX1, ANT2, ANT3) and all six
 2-chain pairs — 10 combinations — and reported **0x09 (RX0 + ANT3)** as the best
-pair at this spot (RMS 14512). The dump engine packs at most two chains into
-the 64-bit word pair, so four simultaneous chains are not possible; the survey
-plus `div03`/`combine03` is the practical "use all four" path.
+pair at this spot (RMS 14512). The tested IQ16 layout packs two complex samples
+in 64 bits. The survey plus `div03`/`combine03` selects a pair. The separate
+[IQ8×4 layout](antenna-paths-and-combos.md) fits four complex samples into
+the same space at reduced precision. The measurements below cover IQ16.
 
 Field rate at `bw=4`, `host16`, 983 kB window, 5688 MHz:
 

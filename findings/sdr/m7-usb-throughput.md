@@ -1,5 +1,9 @@
 # Sparrow2 capture throughput and measured transport limits
 
+**18 December 2026.** See the [external G3 TX buffer measurements](usbdev-bulk-pool.md#external-g3-throughput-measurements).
+Keep synthetic transfer rates, delivered FM samples and live video separate
+when comparing the wider route below.
+
 **16 December update.** Sections 10–13 cover the later G3 measurements.
 The original 25 MB/s model below describes a single-transfer baseline.
 The reported peak of 58.66 MB/s on the wider live route still falls

@@ -1,5 +1,50 @@
 # SDR receiver implementations and evidence
 
+## Four-chain reception and field timing
+
+Evidence review, 18 December 2026. The measurements below come from external
+hardware reports. The N3 and G3 results use different devices and counters.
+
+- **N3 0900, 17 December.** A [modified receiver trial](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/docs/N3-PORT.md#four-chain-live-verification-2026-12-17)
+  reports counters advancing on all four RXDFE chains, activity on lanes 0 and 1 in
+  IQ8×4 and four lanes selected for fusion. The tick reference remained
+  RXDFE2. The report gives 60 fps on VIDEO0, 36 presenting status samples
+  over 72 seconds and zero reported drops. The [decoder source](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/device/rk_cvbs_demod.c#L363-L373)
+  identifies `chroma_pct=100` as a gain setting of 1.0. It says nothing
+  about the fraction of lines with valid color burst. Those periodic
+  samples cannot distinguish repeated fields from unique ones or show every
+  presentation deadline. The [CP port analysis](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/docs/CP-PORT-N3.md) describes
+  proposed layout changes separately. The N3 port report also records
+  about 29.6k cycles/job over 65 CP jobs and a separate 305,918-job run
+  with zero AP overruns. Keep those runs distinct from the four-chain trial.
+- **G3 1600.** The [processor measurements](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/docs/CP-FUSION.md#measurements)
+  track 1,024-sample jobs. Caching the ring alone reduced CP cost from
+  about 200k to 167k cycles. Caching the stack as well brought it to 28k,
+  yet the consumer still discarded blocks. Handling empty blocks restored
+  a picture at about 3 fps. Caching the output slots on the AP reduced
+  measured AP phase cost from 50k to 21.9k cycles. The final run reports
+  60 fields/s and zero overruns in 356,052 jobs. No N3 cycle count follows
+  from that G3 run.
+
+**Where to combine.** A separate [G3 20 MHz comparison](https://github.com/tinkerglass-org/tinkerglass-mod-analog/blob/8f1d34b22454f5da540c87a46fb7d7d121500d7b/README.md) combines
+four lanes on the CP but leaves filtering and phase extraction on the
+goggles. With offload enabled the measured USB rate fell from 123 to
+31 MB/s and idle CPU rose from 15% to 33%. The interval from the last
+sample to the last USB byte increased from 0.28 to 0.46 ms. This trade-off
+is specific to that pipeline. Compare it with the AP phase route above
+using the same weak-signal capture and measure end-to-end delay separately.
+
+**OpenDJI comparison.** The [archived N3 windows](n3-bench.md#four-physical-antennas-vs-four-usable-inputs)
+have two usable lanes in the measured state. Reconcile the reports with a
+matched two/four-lane capture on the same unit, channel, input and bandwidth.
+Record the receiver state, sample format, per-lane activity and correlation.
+For each field log a source ID, gaps, decode completion and presentation time
+on the goggles. Report duplicates, missing IDs and deadline misses alongside
+chroma lock and visible artifacts. Compare at the measured input cadence
+(approximately 59.94 fields/s for NTSC, 50 for PAL). Count panel refreshes
+separately. A four-lane capture alone cannot identify physical antenna order
+or establish a picture-quality gain.
+
 [Jump to earlier receiver choices](#earlier-receiver-choices)
 
 External implementations provide comparisons. Timing figures below belong
@@ -31,7 +76,7 @@ limit on AP throughput.
 The reviewed ring spans `0x732f0000..0x733a3fff`, with six 1 ms subframes
 at 10 MHz or three at 20 MHz. On N3 0900, stock L1C stores live I/Q in
 HARQRAM0 and ends its pool at `0x73340000`. The observed quiet 512 KiB
-window was `0x73340000..0x733bffff`. The reviewed tree shipped only
+window was `0x73340000..0x733bffff`. The December 13 revision shipped only
 `g3_1600.json`. Its layout cannot be assumed safe on N3 (`zv300`).
 See the [N3 port notes](https://github.com/raven-analog/raven/pull/4).
 The comparison uses published measurements. No AGPL implementation code

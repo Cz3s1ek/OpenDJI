@@ -1,5 +1,12 @@
 # O4 Air Unit / O4 Air Unit Pro — root attack plan
 
+**External evidence, 18 December 2026.** A [ZA530 compatibility report](https://github.com/tinkerglass-org/tinkerglass/blob/54580352ef7a42bbf03ff796253b9d0e5a184f7e/docs/safety.md)
+covers firmware 01.00.0400, build 29696. It reports device identification
+and session access on hardware. The runtime lifecycle and platform planner
+were host-tested. On-device runtime, mode switching and boot start remain
+outside that validation. Do not extrapolate to the Pro. The status below
+covers OpenDJI's own work.
+
 Target: the air side of the O4 generation (DJI O4 Air Unit, O4 Wide Air Unit, O4 Air Unit Pro).
 Everything we own boots goggles; this plan moves the same toolkit to the two air units on the bench,
 whose USB pipe turns out to be byte-identical to the goggles' PC mode.

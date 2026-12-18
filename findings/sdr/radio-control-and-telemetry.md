@@ -1,5 +1,22 @@
 # Radio Control Surface, `dji_sdrs_agent`, WLM, Telemetry & GFSK (1403)
 
+## Temperature and battery provenance
+
+Source review, 18 December 2026. [OpenDJI's daemon](../../sdr/s2_sdr_daemon.c)
+reads `thermal_zone0/temp` and substitutes 42 °C on read failure or an
+out-of-range result. The [menu](../../mods/mods/analog-menu/analog_menu.c)
+displays that number without a validity flag. A flat 42 °C trace is
+ambiguous and must be excluded from thermal qualification without raw data.
+
+The [external settings implementation](https://github.com/tinkerglass-org/tinkerglass/blob/15b351fdea266b165b106f8e7b87a1a9f24db115/docs/architecture.md)
+reads the median of active SoC monitor channels in millidegrees and
+suppresses the value when the monitor is stopped. Keep this read-only.
+The [battery report](https://github.com/tinkerglass-org/tinkerglass/blob/90f9dfc94f486417ef50e165d5603a19f1b03ce4/docs/architecture.md) provides `real_soc`,
+`bat_on_charge` and pack temperature. Keep pack and SoC temperatures
+separate. Before changing the daemon, verify channel availability, units,
+sample age and missing-data behavior per build. Preserve an explicit
+unknown state through the status file and UI.
+
 [Jump to radio service observations](#radio-service-observations)
 
 Covers the stock control plane surrounding Sparrow2 on N3/G3: `dji_sdrs_agent`, `hdvt_gnd`, `dji_wlm`, `/dev/ttyS1` runtime telemetry, `S2Whole` logs, and the GFSK `1403` module.
@@ -169,26 +186,25 @@ front end; if they do not, it is a clock/LO inside the AP or another device
 entirely. `sys_power_pin` must not be used for this: it takes the AP down and
 costs a bring-up each cycle.
 
-### 5.4 Correction: the 2.4 GHz emitter is Pigeon, not Sparrow2
+### 5.4 Separating relay names from measured 2.4 GHz signals
 
-The radio board carries **two separate modules behind one USB hub**
-(`sdrs-agent-surface.md` §3):
+The agent references two roles. The earlier hypothesis placed both behind
+one USB hub. The inventory below limits that inference.
 
 - **Sparrow (S1)** — the 5.8 GHz SDR, i.e. the `2ca3:1020` AP this project hooks.
-- **Pigeon (P1)** — a second module that attaches over **USB CDC** (`/sys/class/tty/ttyACM%d`),
+- **Pigeon (P1)** — a candidate second module with **USB CDC** support (`/sys/class/tty/ttyACM%d`),
   with its own power, reset and shutdown calls in the agent
   (`sa_relay_shutdown_pigeon`, `sa_relay_reset_pigeon`, "request power off/reset/on
   modem", "hold/release modem") and a tie-in to WLM, the Wi-Fi Link Manager.
 
-So the 2.4 GHz carriers are almost certainly **Pigeon**, not Sparrow2, and that is
-consistent with the pin test in §5.3: cutting `sys_power_pin` (GPIO 96) removed
-the AP from USB and left everything else alone. Sparrow2 is 5.8 GHz only.
-
-The lever is therefore Pigeon's own power-off, which exists in the agent but has
-no exposed CLI. Next step: find the relay/MB command id behind "request power off
-modem" and send it to `0x0e04`, or drive the shared `reset_pin` (GPIO 0, `out`,
-value 1, group 0/port 0/index 0). Both are untested; the reset pin probably takes
-Sparrow2 down as well.
+**Reassessment, 18 December 2026.** Removing the AP from USB in §5.3
+does not identify the emitter. Separate the relay's Pigeon label from the
+[2.4 GHz remote-control module](https://github.com/tinkerglass-org/tinkerglass/blob/90f9dfc94f486417ef50e165d5603a19f1b03ce4/docs/safety.md) (nRF52810,
+`dji_gfsk_agent`) and the 1403 evidence above. The [G3 module notes](https://github.com/tinkerglass-org/tinkerglass-mod-analog/blob/8f1d34b22454f5da540c87a46fb7d7d121500d7b/README.md)
+associate clock retention with sleep and report loss of elapsed time under
+reset. RF silence was measured under reset only. The identity of each
+spectral feature on N3 remains unresolved. The earlier Pigeon attribution
+was a hypothesis based on the relay strings and GPIO observation.
 
 **Correction (2026-12-12).** The CDC half is not observed on the unit: there is
 no `/dev/ttyACM*` and no second CDC USB device (only `2ca3:1020`, `2ca3:0040`,

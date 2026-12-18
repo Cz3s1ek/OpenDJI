@@ -66,13 +66,12 @@ the id map differs).
 
 ## B. `/vendor` / UI mod path
 
-**No `/vendor` boot-loaded carrier exists on N3 today.** `/vendor/lib64/`
-contains only `gps.default.so`; it is orphaned (no `hw_get_module` caller, no
-`/vendor/lib64/hw` dirs, zero `dlopen` in `dji_sys`, GNSS via `/dev/gps_dev`).
-`dji_glasses` links only `/system/lib64` (dm-verity). The G3 `DT_NEEDED` trick
-has no N3 equivalent. `/vendor` is a **deploy carrier**, never a persistence
-vector; `dji_sdrs_agent` also remounts it rw at boot to switch the Sparrow2
-multi-type firmware.
+The December 8 inventory found a single library in `/vendor/lib64/` and
+no direct vendor dependency in `dji_glasses`. The [updated evidence review](n3-root-and-persistence.md#3-vendor-so-dt_needed-carrier-survey-2026-12-08)
+records two later external reports on build 29024. Keep the original file
+inventory and local boot observations separate from those reports. Treat
+vendor integrity, recovery and uninstall behavior as independent checks.
+The radio service also changes the vendor mount during firmware selection.
 
 ### Best first RW test: `mod_sounds.so` (marker-gated)
 

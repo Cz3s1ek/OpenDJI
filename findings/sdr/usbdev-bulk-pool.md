@@ -1,5 +1,26 @@
 # Where the device-side USB cap is: the bulk class moves one 2 KiB element per DMA
 
+## External G3 throughput measurements
+
+The [9 December 2026 G3 report](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/docs/USB-TX-POOL.md) covers build 38460.
+The table gives bulk throughput for a 128 MiB transfer. The report also
+records matching checksums on a separate memory read across all sizes.
+
+| Device TX buffer | Throughput (MB/s) |
+|---|---:|
+| 2 KiB (stock) | 28.4–30.1 |
+| 8 KiB | 73.4–74.6 |
+| 16 KiB | 97.3–97.9 |
+| 32 KiB | 114.5–117.9 |
+
+A separate 30-second FM_S8 run without a transmitter delivered 2.43 MS/s
+at 2 KiB and 14.04 MS/s at 32 KiB. Resyncs fell from 29 to zero, while
+the reported skipped fraction remained 8.2% at 32 KiB. Zero USB resyncs
+can therefore coexist with missing samples upstream. These figures do
+not establish continuous video, N3 throughput or a decoder frame rate.
+
+## OpenDJI baseline
+
 **Status:** static reading of the stock AP image + host-side build/tests. **No
 hardware run yet.** Every throughput number is tagged `[measured]` (with the
 document it came from), `[their measurement]`, or `[estimate]` (with its basis).

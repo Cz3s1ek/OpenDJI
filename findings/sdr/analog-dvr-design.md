@@ -1,5 +1,15 @@
 # Analog DVR: recording decoded video — design, budget and bench plan
 
+**External evidence, 18 December 2026.** A [draft N3 port](https://github.com/tinkerglass-org/tinkerglass-mod-analog/pull/28)
+reports a live transmitter, 60 fields/s and a 1080p H.264 recording at
+59.9 fps on build 29024. Picture quality remained under development.
+The [G3 recording study](https://github.com/tinkerglass-org/tinkerglass-mod-analog/pull/8)
+traces half-rate capture to the recorder waiting for alternate refreshes.
+It distinguishes actual capture from retiming the finished file. To test
+OpenDJI, compare a changing source counter against decoded frames, file
+timestamps, audio drift and stop/start recovery. A uniform timestamp
+sequence can hide repeated frames. The scope below is the local design.
+
 **Scope:** design for recording the *decoded* analog video (what the user
 sees), not the raw I/Q. No code yet; every number below is derived from the
 firmware/clock rates or from the existing host suite, and nothing has been run

@@ -34,23 +34,33 @@
 
 ## 3. Vendor `.so` `DT_NEEDED` carrier survey (2026-12-08)
 
-Scope: whether a vendor-library `DT_NEEDED` patch (an externally reported G3 technique:
-swapping an 18-byte `DT_NEEDED` string inside `/vendor/lib64/gps.default.so` so that
-`dji_sys` loads an attacker-placed module at boot) has an N3 equivalent. **It does not.**
+**Reassessment, 18 December 2026.** The original N3 survey did not
+find a loader edge. Two later reports cover firmware 0900, build 29024:
+
+- A [single-unit compatibility report](https://github.com/tinkerglass-org/tinkerglass/blob/e4408c672085e3e9e32d95011f2f15edf81969d3/docs/safety.md)
+  describes a vendor-library integration and three successful cold starts.
+  Uninstall, web installation and other devices were outside the trial.
+- A [separate boot lifecycle report](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/docs/N3-PORT.md)
+  records a service starting after a cold boot and successful return to
+  the stock receiver. It describes saved state under `/cache`. That
+  observation does not identify a library loader.
+
+Both are external results. OpenDJI has not reproduced either in this
+review. Retain the December 8 observations below as a snapshot. Static
+imports alone cannot rule out indirect loading. The distinction matters
+for firmware integrity checks and recovery planning.
 
 - `/vendor/lib64/` contains a single file, `gps.default.so` (`130,936 B`, `u:object_r:vendor_file:s0`).
-- No loader edge exists on `fw 0900`: the literal string `gps.default` appears in no file under
+- No loader edge was found by the following checks on `fw 0900`: the literal string `gps.default` appears in no file under
   `/system/bin`, `/system/lib64`, `/vendor/lib64`, or `/data/dji` (on-device grep); no decompiled
   N3 `0900` binary imports `hw_get_module` (implementation only, in `libhardware.so`, probing
   `/odm/lib64/hw`, `/vendor/lib64/hw`, `/system/lib64/hw` — none of these directories exist on N3);
   `dji_sys` contains zero `dlopen` calls.
 - GNSS is reached through a kernel node instead: `dji_sys` `gnss_enable_loop` calls
   `duss_hal_device_open("/dev/gps_dev", ...)` (decompiled source path
-  `device/dji/e3t/e3t_zv300/source/system/product.c`). `gps.default.so` is therefore an
-  orphaned vendor blob on `0900`.
+  `device/dji/e3t/e3t_zv300/source/system/product.c`). This identifies one GNSS path. Other consumers were outside that trace.
 - `dji_glasses` (`26` `DT_NEEDED`) links only `/system/lib64` libraries (`libduml_*`, `libew_gls.so`,
-  `libapp_util.so`, ...); `/system` is `dm-verity` (§2), so a `DT_NEEDED` patch has no writable
-  carrier on N3.
+  `libapp_util.so`, ...); `/system` is `dm-verity` (§2), which limits changes to those direct dependencies.
 - Window analysis for any future carrier: N3 `gps.default.so` `.dynstr` has zero slack; the largest
   `DT_NEEDED` string `libduml_util.so\0` (`16 B`) would swap byte-exact to `libodji_boot.so\0`
   (`16 B`) if a boot-loaded vendor library ever needs a module.
@@ -59,7 +69,7 @@ swapping an 18-byte `DT_NEEDED` string inside `/vendor/lib64/gps.default.so` so 
     `boot_partition{1,2}.slot`, `uuid`, `slot_{1,2}.system_{new,zero}_ranges/sha1`,
     `status_bootable`, `status_successful`. No exec paths, no flags init acts on beyond slot
     selection; both system slots are signed and dm-verity protected.
-  - `/cache` (`cache_file:s0`): only markers — `init_part_done`, `upgrade_info`,
+  - `/cache` (`cache_file:s0`): the survey found the following markers — `init_part_done`, `upgrade_info`,
     `upgrade_info_temp`. `init_part` (`/sbin/init_part`, oneshot, runs as `u:r:shell:s0`)
     writes the done marker; `upgrade_info` is read by `libupgrade_common.so` and gated by
     `dji_fw_verify` signature checks.

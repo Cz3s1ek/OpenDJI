@@ -1,5 +1,20 @@
 # Receiver and UI implementation comparison
 
+## Display ownership and recovery
+
+Source review, 18 December 2026. The [overlay implementation](https://github.com/tinkerglass-org/tinkerglass/blob/90f9dfc94f486417ef50e165d5603a19f1b03ce4/docs/architecture.md)
+uses an exclusive lock for one producer and sends premultiplied pixels to
+the UI thread. A disabled root group receives changed regions. Check that
+a busy UI, a popup, hidden GUI or loss of the producer releases the overlay
+without intercepting input.
+
+A [separate OSD implementation](https://github.com/tinkerglass-org/tinkerglass-mod-qol/blob/e83f0f30edd7eb37288b2fb7b288ec0800728150/qol.c)
+tracks `DuOSDView`, `DuOSDOALayer`, `DuOSDRecordAndCapture` and
+`DuOSDRecordIndicators`. It restores original opacity and leaves focus
+and visibility ownership with the stock UI. Test warning visibility and
+restoration independently on each build. These class names do not establish
+binary compatibility across headsets.
+
 The table describes published implementations for DJI headsets and related
 receiver hardware. Source review establishes what each project implements.
 Device measurements are identified separately and apply only to the tested
@@ -14,10 +29,10 @@ firmware. Listing a project indicates no affiliation or endorsement.
 | **N3 ADB utility** (`E420Z/DJI-GOGGLE-N3-ADB-ROOT-SHELL-APP`) | Goggles N3 (`fw 0900`) | MIT + AGPL | `dji_blackbox` `19/31` RCE → ADB root, `sys_perf` hook chain, OMX `vc8000d -> extra_blending` PC video-in (`5572`), `libew_gls` menu slot map, `dmabuf` overlay SDK. |
 | **toolya** (`grom-labs/toolya`) | Goggles 3 (`ZV902`) | AGPL-3.0 | Single-frame DUML session ADB-root enable (`0x1b`, `07/60..65`). |
 | **natartos** (`grom-labs/natartos`) | Goggles 3 | AGPL-3.0 | Public `LD_PRELOAD` mod loader pattern (`enabled/<so>`, `/vendor` deployment). |
-| **tinkerglass** | Goggles 3 | Open source | Non-destructive `/data` + `/vendor/tinkerglass` mod platform and PC Display mod (protobuf over USB `ff/54/03` / TCP `42420`). |
+| **tinkerglass** | Goggles 3 and [N3 trial](../root-and-security/n3-root-and-persistence.md#3-vendor-so-dt_needed-carrier-survey-2026-12-08) | Open source | Non-destructive `/data` + `/vendor/tinkerglass` mod platform and PC Display mod (protobuf over USB `ff/54/03` / TCP `42420`). |
 | **C5VRX** | ESP32-C5 (standalone dongle) | GPL-3.0-only | $5 analog 5.8 GHz VRX: ESP32-C5 Wi-Fi 6 PHY `MODEM_DIAG` + BitScrambler WBFM demod, resistor-DAC CVBS out; D32-R2 phase-delta demodulator, browser flasher, range-test videos. Landscape entry only — GPL code does not merge into this MIT tree; algorithms are clean-room input. |
 | **GxVRX** | Goggles 2 & 3 | — | Browser (WebUSB) root-ADB tool for Goggles 2 fw V01.05 via DUML SSID shell injection (`/data/enable_uvc` marker, see [zv900-goggles2-recon](../root-and-security/zv900-goggles2-recon.md)); The reviewed README listed no G3 implementation. OpenDJI documents its G3 measurements separately. An N3 session-root port was drafted and withdrawn (`#2`); the N3 work continues on the analog side. |
-| **Raven** (`raven-analog/raven`) | Goggles 3 (`fw 01.00.1600`) | AGPL-3.0-or-later | Full analog 5.8 GHz receiver: QuadFusion coherent four-antenna combine on the Sparrow2 CP, FM phase on the AP, FM_S8 over USB, NEON CVBS decode onto the native `VIDEO0` plane under the DJI OSD; `ANALOG` entry in *Select Aircraft*, web flasher, band scan. One profile (`g3_1600.json`); the N3 gap is written down in [PR #4](https://github.com/raven-analog/raven/pull/4) (two live chains, different quiet window, CP unported). Vendors our MIT `fm_cvbs_demod.h`. |
+| **Raven** (`raven-analog/raven`) | G3 1600 and N3 0900 | AGPL-3.0-or-later | Full analog 5.8 GHz receiver: QuadFusion coherent four-antenna combine on the Sparrow2 CP, FM phase on the AP, FM_S8 over USB, NEON CVBS decode onto the native `VIDEO0` plane under the DJI OSD; `ANALOG` entry in *Select Aircraft*, web flasher, band scan. The [original N3 gap](https://github.com/raven-analog/raven/pull/4) is partly superseded by a [four-chain device report](../sdr/third-party-sdr.md#four-chain-reception-and-field-timing). Vendors our MIT `fm_cvbs_demod.h`. |
 | **OpenPocketTX, triversity** | ESP32-C5/S3 TX + 3-way FPGA diversity RX | — | Transmitter firmware and multi-receiver diversity bench hardware; proposed comparison only (poc-backlog §2.4). |
 | **OpenDJI** (this repo) | Goggles 2, Goggles 3 and Goggles N3 | **MIT** | Clean-room MIT loader & UI/SDR mods, standalone Python DUML client, safe partition backup/restore (`safe_restore`), a Pigeon receiver on G2 and the internal Sparrow2 SDR and FM-CVBS stack on G3/N3. |
 

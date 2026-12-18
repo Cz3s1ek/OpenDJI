@@ -92,8 +92,7 @@ largest measurable effect:
 ### What not to adopt
 
 - Any AGPL code or text. Ideas only.
-- The persistent `DT_NEEDED` boot vector on a unit where the target library does not exist;
-  our N3 finding already records that the G3 vector has no N3 equivalent.
+- Cross-device assumptions about vendor libraries. See the [revised N3 evidence](../root-and-security/n3-root-and-persistence.md#3-vendor-so-dt_needed-carrier-survey-2026-12-08).
 - Anything that writes `/system` or a boot-critical `/vendor` file.
 
 ## 5. Concrete next steps in this repository

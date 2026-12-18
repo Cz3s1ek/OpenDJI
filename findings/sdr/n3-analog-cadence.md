@@ -1,5 +1,38 @@
 # Goggles N3 analog video at field rate
 
+**Timing comparisons.** The [G3 implementation](https://github.com/tinkerglass-org/tinkerglass-mod-analog/blob/8f1d34b22454f5da540c87a46fb7d7d121500d7b/README.md) targets 59.94 Hz
+for NTSC and 50 Hz for PAL, then tracks camera drift on supported panel
+clocks. It also distinguishes recording every field from half-rate capture.
+A recording's metadata alone cannot verify presentation cadence. Compare
+field timestamps, panel timestamps and recorded frame intervals separately.
+The G3 clock is shared with other consumers. N3 panel behavior remains
+unqualified by this comparison.
+
+**18 December 2026.** A [four-chain N3 report and matching test plan](third-party-sdr.md#four-chain-reception-and-field-timing)
+describe a different receiver state from the earlier OpenDJI runs below.
+Independent per-field timing and a matched picture comparison remain open.
+
+## Candidate comparisons for the next replay
+
+Source review, 18 December 2026. Hold input bytes and DMA gaps constant.
+The [gain controller](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/s2/rk_smart_gain.h) tracks peaks across blocks.
+The [phase demodulator](https://github.com/raven-analog/raven/blob/e411663bcc9d41129eede4f6e5df1ef04aa383ee/s2/demods/fm_quad/rk_smart_demod.h) includes
+impulse suppression and confidence-based tracking. Compare clipping,
+reacquisition time, burst lock, false color, edge detail and deadline misses
+against the existing decoder. Gain changes need a live comparison or a
+controlled signal model. A fixed replay cannot restore samples clipped at
+the front end.
+
+These proposals were open at review time. They are separate experiments:
+
+| Question | Upstream proposal | Comparison |
+|---|---|---|
+| Can wider capture avoid overload? | [G3 bandwidth fallback](https://github.com/raven-analog/raven/pull/78) | 10 MHz default, 20 MHz restricted to qualified G3 profiles. N3 excluded. |
+| Does camera lock reduce repeats? | [Camera timing](https://github.com/raven-analog/raven/pull/81) vs [100 Hz scanout](https://github.com/raven-analog/raven/pull/82) | Compare input-to-light delay, repeated fields and tears on the same display. |
+| What changes color or cost? | [Gain and color](https://github.com/raven-analog/raven/pull/83), [decode and scaling](https://github.com/raven-analog/raven/pull/84), [deadline scheduling](https://github.com/raven-analog/raven/pull/85) | These changes build on each other. Isolate each stage before attributing a gain to NEON. |
+
+## Earlier survey
+
 **16 December follow-up.** See [N3-01/02](n3-bench.md) for measured
 decoder deadlines, the gap suite and antenna simulations. This survey
 records the earlier search and the sources behind the experiment design.

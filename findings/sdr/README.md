@@ -21,7 +21,9 @@ For measurements, check the device, build and method in the linked report.
 The [N3 bench](n3-bench.md) separates earlier device replay from the newer
 offline decoder tests. The 59.943 fields/s average includes 212 missed deadlines
 in 1,799 attempts. The [four-input comparison](n3-quad.csv) uses synthetic data.
-Simultaneous reception on four independent N3 inputs remains unverified.
+A [separate N3 hardware report](third-party-sdr.md#four-chain-reception-and-field-timing)
+records four active lanes. Local verification of input independence, antenna
+mapping and per-field delivery is still open.
 
 [Regression script](../../sdr/test_n3_ap8.sh) · [Open experiments](poc-backlog.md) · [External designs](third-party-sdr.md)
 

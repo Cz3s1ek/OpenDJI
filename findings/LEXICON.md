@@ -114,7 +114,7 @@ Compact reference of protocol terms, wire formats, addresses, hardware IDs, devi
 | `/blackbox/system/sys_perf/{0..3}` | `sys_perf_monitor` tar hook directories | ✅ |
 | `/dev/ttyS1` (`921600`) | Sparrow2 LK interactive `] ` console (boot) / one-way telemetry (runtime) | ✅ |
 | `/dev/gps_dev` | GNSS device node — `dji_sys` opens it via `duss_hal_device_open` (`gnss_enable_loop`); the GPS access path on N3, which has no GPS HAL | ⚠️ |
-| `/vendor/lib64/gps.default.so` | N3: orphaned vendor GPS HAL blob — no loader edge (no `/hw/` directories, no `hw_get_module` callers, zero `dlopen` in `dji_sys`); not loaded at boot (❌ 2026-12-08). G3 `fw 1400`: opened once per boot by `dji_sys` via `libduml_hal` explicit-path `dlopen`; `libandroid_net.so\0` = byte-exact `18 B` `DT_NEEDED` swap window — viable, unimplemented | N3 ❌ / G3 ✅+⚠️ |
+| `/vendor/lib64/gps.default.so` | N3: the December 8 static survey could not rule out indirect loading. See the [later external report](root-and-security/n3-root-and-persistence.md#3-vendor-so-dt_needed-carrier-survey-2026-12-08). G3 `fw 1400`: opened once per boot by `dji_sys` via `libduml_hal` explicit-path `dlopen`; `libandroid_net.so\0` = byte-exact `18 B` `DT_NEEDED` swap window — viable, unimplemented | N3 ⚠️ / G3 ✅+⚠️ |
 | `/dev/input/event0..3` | N3 input map: `event0` `gpio_keys` (kbd), `event1` `ext_touch`, `event2` `ext_key` (sysrq kbd), `event3` `omc_keys` — read directly by the `dji_glasses` EW BSP | ✅ |
 | `/sys/class/gpio/gpio0` | Sparrow2 `reset_pin` (`0 → 11 ms → 1` → BootROM) | ✅ |
 | `/sys/class/backlight/aw99703-bl/brightness` | Screen backlight (`0..2047`, default `1453`) | ✅ |

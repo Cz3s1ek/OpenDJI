@@ -1,5 +1,18 @@
 # Antenna paths, chain combos and every way to use them
 
+**18 December 2026.** Separate physical elements, switch positions, active
+receiver chains and the sample layout. The [G3 antenna description](https://github.com/tinkerglass-org/tinkerglass-mod-analog/blob/8f1d34b22454f5da540c87a46fb7d7d121500d7b/README.md)
+counts six physical elements. Left and right each select a fold-out or
+headband element alongside the central pair, giving four simultaneous inputs.
+The reported hand-cover test maps G3 mask bits 0/1 to the crossed pair and
+2/3 to the left/right fold-outs in that switch state.
+The [switching trial](https://github.com/tinkerglass-org/tinkerglass-mod-analog/pull/7)
+samples one alternate side per field during vertical blanking and averages
+the estimated combined benefit over roughly 250 ms. This is selection
+across time. Do not transfer that switch map to N3. The [four-chain N3 report](third-party-sdr.md#four-chain-reception-and-field-timing)
+covers active lanes in a modified configuration. The route table below
+describes OpenDJI's measured configuration.
+
 This is the complete map of the Sparrow2 receive chains exposed by the ODJI
 analog stack.  It covers every capturable antenna combination, every demod
 route that consumes it, the live N3 measurements, and what remains G3-only.

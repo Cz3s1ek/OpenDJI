@@ -1,5 +1,9 @@
 # N3-01 and N3-02 · field cadence and antenna decisions
 
+**18 December 2026.** A [four-chain N3 report and matching test plan](third-party-sdr.md#four-chain-reception-and-field-timing)
+describe a different receiver state from the earlier OpenDJI runs below.
+Independent per-field timing and a matched picture comparison remain open.
+
 14 December 2026 · OpenDJI baseline `ca5b28d` · ZV300 incremental 29024,
 internal 10.00.59.41. CPU replay ran on the N3. The antenna comparison
 ran on a host. No live RF, panel or glass-to-glass result is claimed.

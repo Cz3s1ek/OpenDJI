@@ -1,5 +1,14 @@
 # Goggles 3 — the MB route map from `/system/etc/dji.json`, and duss_shell status
 
+**USB ownership, 18 December 2026.** A [G3 1600 hardware report](https://github.com/tinkerglass-org/tinkerglass/blob/6c90b39084b847f6fc6749ac7778dea7add389be/docs/safety.md)
+distinguishes the external USB-C controller from the internal receiver
+host. Even a debug register read on the idle external controller reportedly
+caused a bus fault when its clocks were gated. Avoid controller debugfs
+probes. Coordinate USB mode ownership and restoration with the active
+display session. The [storage notes](https://github.com/tinkerglass-org/tinkerglass/blob/e3198e51720973eda132cb3109c31e0644e787f3/docs/architecture.md)
+also distinguish USB enumeration from SD export. The stock volume manager
+checks for the mass storage function before assigning the card.
+
 [Jump to G3 USB observations](#g3-usb-observations)
 
 Second live G3 pass (2026-12-11, same evening as [g3-usb-duml-and-duss-shell](g3-mb-route-map.md#g3-usb-observations)).
